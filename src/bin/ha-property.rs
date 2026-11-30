@@ -8,7 +8,7 @@ use std::{
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use property::{
     api::{ApiError, Health, Page, PropertyUpdate, PropertyView, ResolveProperty, System},
-    county::los_angeles::assessment::AddressCandidates,
+    county::los_angeles::{assessment::AddressCandidates, balance::BrowserBalancePage},
     store::{ApplyRequest, ApplyResult, Preview},
     sync::SyncRun,
     tax::{
@@ -127,6 +127,11 @@ impl Paging {
 }
 #[derive(Subcommand)]
 enum Imports {
+    /// Preview visible text collected through the county's ordinary browser inquiry.
+    CountyBalancePreview {
+        #[arg(long)]
+        input: PathBuf,
+    },
     Preview {
         #[arg(long)]
         input: PathBuf,
@@ -412,6 +417,13 @@ async fn run(cli: Cli) -> Result<(), Failure> {
             send::<Preview>(
                 api.request(Method::POST, "/v1/imports/preview")?
                     .json(&read::<ImportInput>(input, 4 * 1024 * 1024)?),
+            )
+            .await
+        }
+        Command::Imports(Imports::CountyBalancePreview { input }) => {
+            send::<Preview>(
+                api.request(Method::POST, "/v1/imports/county-balance-preview")?
+                    .json(&read::<BrowserBalancePage>(input, 4 * 1024 * 1024)?),
             )
             .await
         }

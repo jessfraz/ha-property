@@ -1,6 +1,6 @@
 [package]
 name = "property"
-version = "0.1.9"
+version = "0.1.10"
 edition = "2024"
 license = "MIT"
 description = "An evidence-backed property tax ledger for Home Assistant"
@@ -39,7 +39,7 @@ sqlx = { version = "0.9", git = "https://github.com/transact-rs/sqlx", rev = "10
 subtle = "2"
 thiserror = "2"
 tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
-url = "2"
+url = "2.5.9"
 uuid = { version = "1", features = ["serde", "v4", "v7"] }
 
 [dev-dependencies]

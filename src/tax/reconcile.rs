@@ -7,8 +7,8 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::tax::ledger::{
-    BalanceScope, BillIdentity, BillKind, Coverage, CoverageCapability, CoverageStatus,
-    Observation, ObservationData, PaymentStatus, Snapshot, SourceKind,
+    BalanceScope, BillIdentity, BillKind, Coverage, CoverageCapability, CoverageReason,
+    CoverageStatus, Observation, ObservationData, PaymentStatus, Snapshot, SourceKind,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -665,11 +665,17 @@ pub fn reconcile(snapshot: &Snapshot, now: DateTime<Utc>) -> Reconciliation {
         ));
     }
     for coverage in &snapshot.coverage {
-        if coverage.status != CoverageStatus::Complete
-            || coverage.checked_at < now - Duration::hours(48)
+        // Source scope and publication age remain visible in coverage. Neither
+        // is a broken collection, and a new fetch cannot freshen old balances.
+        if coverage.reason == Some(CoverageReason::CollectionFailed)
+            || (coverage.status == CoverageStatus::Unavailable
+                && !matches!(
+                    coverage.reason,
+                    Some(CoverageReason::SourceLimit | CoverageReason::BrowserCollectionRequired)
+                ))
             || coverage.checked_at > now + Duration::minutes(5)
         {
-            issues.push(issue("coverage_gap", "County evidence is partial, unavailable, unsupported or stale; an empty result is not proof of no tax due.", Vec::new()).scoped(IssueScope::Capability {capability: coverage.capability.clone()}));
+            issues.push(issue("coverage_gap", "County collection failed or returned invalid timing. Review the affected source; existing evidence and unknown balances are retained.", Vec::new()).scoped(IssueScope::Capability {capability: coverage.capability.clone()}));
         }
     }
     let property_balance = latest_balance(&snapshot.observations, &BalanceScope::Property);

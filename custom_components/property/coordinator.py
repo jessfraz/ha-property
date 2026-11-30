@@ -90,7 +90,7 @@ class PropertyCoordinator(DataUpdateCoordinator[PropertyData]):
         self._backend_issue(False)
         if not self._stopped:
             issue_id = f"{self.entry.entry_id}_coverage"
-            if data.coverage_gap:
+            if data.coverage_repair_required:
                 ir.async_create_issue(
                     self.hass,
                     DOMAIN,

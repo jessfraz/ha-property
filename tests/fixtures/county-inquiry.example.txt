@@ -1,0 +1,27 @@
+Los Angeles County
+Treasurer and Tax Collector
+Property Tax Payment Inquiry
+Last updated Wednesday November 25, 2026
+Assessor ID Number: 0000-000-001     Year: 26     Seq. No.: 000
+ELECTRONIC FUND TRANSFER (EFT) NUMBER
+ID#: FICTIONAL
+Installment 1    Installment 2
+Tax Amount  $600.00    Tax Amount  $600.00
+Penalty Amount $0.00  Pen/Cost Amount $0.00
+Total Due $600.00     Total Due $600.00
+Paid Amount $600.00   Paid Amount $0.00
+Balance Due $0.00     Balance Due $600.00
+Delinquent If Not Paid By       Delinquent If Not Paid By 04/12/2027
+Message:
+Assessor ID Number: 0000-000-001     Year: 26     Seq. No.: 010
+ELECTRONIC FUND TRANSFER (EFT) NUMBER
+ID#: FICTIONAL
+Installment 1    Installment 2
+Tax Amount  $300.00    Tax Amount  $300.00
+Penalty Amount $0.00  Pen/Cost Amount $0.00
+Total Due $300.00     Total Due $300.00
+Paid Amount $300.00   Paid Amount $0.00
+Balance Due $0.00     Balance Due $300.00
+Delinquent If Not Paid By       Delinquent If Not Paid By 04/30/2027
+Message:
+Tax Status: CURRENT

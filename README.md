@@ -23,10 +23,16 @@ Review the county/source year, especially when published records are historical.
 
 LA sync reads the ordinary payment-history form and county-published assessment
 rolls. Each source keeps its own freshness and coverage. Bill-viewer responses
-without a verifiable bound notice remain unavailable, and the balance viewer
-requires human reCAPTCHA verification. Neither result becomes a zero balance.
+without a verifiable bound notice remain unavailable. Balances use the ordinary
+browser inquiry through the existing local Chrome session; a CAPTCHA script
+alone is not a verification challenge. Neither missing result becomes zero.
 These web forms are not advertised as stable APIs. Sync never requests support,
 submits payments, changes accounts, or changes existing calendars.
+
+Native Repairs reports failed collection and missing coverage checks. Normal
+limits on published history remain visible in the app without a permanent
+repair. Old balances retain their actual source date and remain unknown as a
+current balance after the freshness window.
 
 Structured JSON import remains available for missing notices and other evidence.
 `tests/fixtures/import.example.json` is fictional. Previewing is read-only;
@@ -52,6 +58,24 @@ ha-property imports apply --preview preview.json --if-match '"0"' \
 ha-property sync request
 ha-property sync get SYNC_ID
 ```
+
+For the LA balance inquiry, run the browser collector in the existing development
+shell on the machine with regular Chrome already connected on its local control
+port. It previews by default; `--apply` uses that exact preview once. The page,
+parcel and preview stay in memory, and every tab created by the collector closes.
+An actual verification challenge stops collection for user action.
+
+```sh
+nix develop -c cargo build --locked --bin ha-property
+fetch-home-assistant -- nix develop -c uv run --frozen python \
+  scripts/collect_county_balance.py --cli target/debug/ha-property
+fetch-home-assistant -- nix develop -c uv run --frozen python \
+  scripts/collect_county_balance.py --cli target/debug/ha-property --apply
+```
+
+The visible inquiry must match the confirmed parcel, exact known bill versions,
+installment amounts, and arithmetic. The county's printed update date is the
+effective date, rather than the time of retrieval. No payment route is used.
 
 `--if-match` must be the actual quoted preview ETag, not a guessed revision.
 History edits use the quoted ETag from `show`. The example parcel and address

@@ -638,6 +638,7 @@ fn lifecycle_downgrade_or_unallocated_money_cannot_close_a_bill() {
 fn one_complete_capability_is_not_complete_county_coverage() {
     let mut input = snapshot(vec![]);
     input.coverage = vec![Coverage {
+        reason: None,
         capability: CoverageCapability::Notices,
         status: CoverageStatus::Complete,
         checked_at: now(),
@@ -651,6 +652,38 @@ fn one_complete_capability_is_not_complete_county_coverage() {
             .any(|issue| issue.code == "coverage_incomplete")
     );
     assert_eq!(result.known_balance_cents, None);
+}
+
+#[test]
+fn bounded_county_sources_do_not_create_an_impossible_repair() {
+    let mut input = snapshot(vec![]);
+    input.coverage =
+        serde_json::from_str::<ImportInput>(include_str!("fixtures/import.example.json"))
+            .unwrap()
+            .coverage;
+    for source in &mut input.coverage {
+        source.checked_at = now() - Duration::days(10);
+    }
+    let result = reconcile(&input, now());
+    assert!(
+        result
+            .issues
+            .iter()
+            .all(|issue| issue.code != "coverage_gap")
+    );
+    assert_eq!(result.known_balance_cents, None);
+    assert!(
+        result
+            .issues
+            .iter()
+            .any(|issue| issue.code == "unknown_property_balance")
+    );
+    assert!(
+        result
+            .coverage
+            .iter()
+            .all(|coverage| coverage.status == CoverageStatus::Partial)
+    );
 }
 
 #[test]
@@ -1048,6 +1081,7 @@ async fn sync_coverage_updates_preserve_evidence_and_conflict_with_stale_preview
     let saved = store.snapshot().await.unwrap();
     let pending = store.preview(import(vec![])).await.unwrap();
     let coverage = Coverage {
+        reason: None,
         capability: CoverageCapability::Balances,
         status: CoverageStatus::Unavailable,
         checked_at: now(),

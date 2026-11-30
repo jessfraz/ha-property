@@ -21,11 +21,12 @@ use crate::{
     county::{
         CountyError,
         los_angeles::assessment::{self, AddressCandidates},
+        los_angeles::balance::{self, BrowserBalancePage},
     },
     store::{ApplyRequest, ApplyResult, ObservationKind, Preview, PropertyState, Store},
     sync::{SyncRun, SyncStore},
     tax::{
-        ledger::{ImportInput, Observation, TaxError},
+        ledger::{Coverage, ImportInput, Observation, TaxError},
         reconcile::{BillView, InstallmentView, Reconciliation, reconcile},
     },
 };
@@ -371,7 +372,8 @@ async fn property(
     request: RequestContext<Arc<Context>>,
 ) -> Result<Private<PropertyView>, HttpError> {
     authenticate(&request, false)?;
-    let state = request.context().store.property_state().await?;
+    let mut state = request.context().store.property_state().await?;
+    v1_coverage(&mut state.coverage);
     let revision = state.revision;
     Ok(private(state, Some(revision)))
 }
@@ -399,11 +401,12 @@ async fn update_property(
                 "Supply the current property ETag in If-Match.",
             )
         })?;
-    let state = request
+    let mut state = request
         .context()
         .store
         .update_bought_on(body.into_inner().bought_on, revision, Utc::now())
         .await?;
+    v1_coverage(&mut state.coverage);
     let revision = state.revision;
     Ok(private(state, Some(revision)))
 }
@@ -450,13 +453,31 @@ async fn projection(context: &Context) -> Result<Reconciliation, HttpError> {
         Utc::now(),
     ))
 }
+
+fn v1_coverage(coverage: &mut [Coverage]) {
+    // Existing v1 clients reject unknown coverage fields. Project only detached
+    // read responses, after reconciliation has classified the stored reasons.
+    // Import previews retain their exact input, including any submitted reason.
+    for source in coverage {
+        source.reason = None;
+    }
+}
+
+fn v1_sync(mut run: SyncRun) -> SyncRun {
+    v1_coverage(&mut run.coverage);
+    if let Some(page) = &mut run.page {
+        v1_coverage(&mut page.coverage);
+    }
+    run
+}
 /// Reconcile notices, scoped balances and explicit payment allocations.
 #[endpoint {method=GET,path="/v1/summary",tags=["tax"]}]
 async fn summary(
     request: RequestContext<Arc<Context>>,
 ) -> Result<Private<Reconciliation>, HttpError> {
     authenticate(&request, false)?;
-    let value = projection(request.context()).await?;
+    let mut value = projection(request.context()).await?;
+    v1_coverage(&mut value.coverage);
     let revision = value.revision;
     Ok(private(value, Some(revision)))
 }
@@ -658,6 +679,21 @@ async fn preview(
     let revision = value.revision;
     Ok(private(value, Some(revision)))
 }
+
+/// Bind a visible county inquiry to the confirmed property before previewing it.
+#[endpoint {method=POST,path="/v1/imports/county-balance-preview",tags=["imports"],request_body_max_bytes=4*1024*1024}]
+async fn county_balance_preview(
+    request: RequestContext<Arc<Context>>,
+    body: TypedBody<BrowserBalancePage>,
+) -> Result<Private<Preview>, HttpError> {
+    authenticate(&request, true)?;
+    let context = request.context();
+    let snapshot = context.store.history_snapshot().await?;
+    let input = balance::import_page(&snapshot, &body.into_inner(), Utc::now())?;
+    let value = context.store.preview(input).await?;
+    let revision = value.revision;
+    Ok(private(value, Some(revision)))
+}
 /// Apply the exact preview with optimistic revision and durable idempotency protection.
 #[endpoint {method=POST,path="/v1/imports",tags=["imports"],request_body_max_bytes=8*1024*1024}]
 async fn apply(
@@ -695,7 +731,7 @@ async fn sync_request(
     })?;
     let run = context.syncs.request(&context.store, binding).await?;
     Ok(HttpResponseHeaders::new(
-        HttpResponseAccepted(run),
+        HttpResponseAccepted(v1_sync(run)),
         PrivateHeaders {
             etag: None,
             cache_control: "no-store".into(),
@@ -722,7 +758,7 @@ async fn sync_get(
         page.observations
             .retain(|value| binding.includes_observation(value));
     }
-    Ok(private(run, None))
+    Ok(private(v1_sync(run), None))
 }
 /// Read the schema generated from the running service's registered typed endpoints.
 #[endpoint {method=GET,path="/openapi.json",tags=["system"]}]
@@ -735,7 +771,7 @@ async fn schema(request: RequestContext<Arc<Context>>) -> Result<Response<Body>,
 }
 pub fn description() -> anyhow::Result<ApiDescription<Arc<Context>>> {
     let mut api = ApiDescription::new();
-    let endpoints: [dropshot::ApiEndpoint<Arc<Context>>; 21] = [
+    let endpoints: [dropshot::ApiEndpoint<Arc<Context>>; 22] = [
         index.into(),
         app_js.into(),
         app_css.into(),
@@ -753,6 +789,7 @@ pub fn description() -> anyhow::Result<ApiDescription<Arc<Context>>> {
         assessments.into(),
         payments.into(),
         preview.into(),
+        county_balance_preview.into(),
         apply.into(),
         sync_request.into(),
         sync_get.into(),
@@ -784,4 +821,74 @@ pub fn start(bind: SocketAddr, context: Arc<Context>) -> anyhow::Result<HttpServ
     )
     .map_err(|_| anyhow::anyhow!("start HTTP listener"))
     .map(HttpServerStarter::start)
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{
+        api::v1_sync,
+        county::CountySyncPage,
+        sync::{SyncRun, SyncStatus},
+        tax::ledger::{Coverage, CoverageReason, ImportInput},
+    };
+
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct V1Coverage {
+        capability: crate::tax::ledger::CoverageCapability,
+        status: crate::tax::ledger::CoverageStatus,
+        checked_at: chrono::DateTime<chrono::Utc>,
+        detail: String,
+    }
+    #[derive(serde::Deserialize)]
+    struct V1Page {
+        coverage: Vec<V1Coverage>,
+    }
+    #[derive(serde::Deserialize)]
+    struct V1Sync {
+        coverage: Vec<V1Coverage>,
+        page: Option<V1Page>,
+    }
+
+    #[test]
+    fn sync_read_projection_preserves_both_legacy_coverage_shapes() {
+        let input: ImportInput =
+            serde_json::from_str(include_str!("../tests/fixtures/import.example.json")).unwrap();
+        let coverage = input
+            .coverage
+            .into_iter()
+            .map(|source| Coverage {
+                reason: Some(CoverageReason::SourceLimit),
+                ..source
+            })
+            .collect::<Vec<_>>();
+        let stored = SyncRun {
+            id: uuid::Uuid::now_v7(),
+            status: SyncStatus::Partial,
+            started_at: chrono::Utc::now(),
+            completed_at: Some(chrono::Utc::now()),
+            error_code: None,
+            coverage: coverage.clone(),
+            page: Some(CountySyncPage {
+                binding: input.property.key,
+                observations: input.observations,
+                coverage: coverage.clone(),
+                next_cursor: None,
+            }),
+        };
+        let response = serde_json::to_vec(&v1_sync(stored.clone())).unwrap();
+        let legacy: V1Sync = serde_json::from_slice(&response).unwrap();
+        let page = legacy.page.unwrap();
+        for actual in [&legacy.coverage, &page.coverage] {
+            assert_eq!(actual.len(), coverage.len());
+            for (actual, expected) in actual.iter().zip(&coverage) {
+                assert_eq!(actual.capability, expected.capability);
+                assert_eq!(actual.status, expected.status);
+                assert_eq!(actual.checked_at, expected.checked_at);
+                assert_eq!(actual.detail, expected.detail);
+            }
+        }
+        assert_eq!(stored.coverage, coverage);
+        assert_eq!(stored.page.unwrap().coverage, coverage);
+    }
 }

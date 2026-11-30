@@ -14,9 +14,9 @@ use sha2::{Digest, Sha256};
 use crate::{
     county::{CountyError, CountySyncRequest},
     tax::ledger::{
-        Allocation, BillIdentity, CountyFips, Coverage, CoverageCapability, CoverageStatus,
-        Evidence, ImportInput, Observation, ObservationData, Payment, PaymentStatus, SourceKind,
-        TaxError,
+        Allocation, BillIdentity, CountyFips, Coverage, CoverageCapability, CoverageReason,
+        CoverageStatus, Evidence, ImportInput, Observation, ObservationData, Payment,
+        PaymentStatus, SourceKind, TaxError,
     },
 };
 
@@ -100,6 +100,7 @@ fn coverage(
     at: DateTime<Utc>,
 ) -> Coverage {
     Coverage {
+        reason: None,
         capability,
         status,
         detail: detail.into(),
@@ -133,7 +134,7 @@ async fn collect_sources(
         return Err(CountyError::InvalidCursor);
     }
     let requested_ain = ain(request.property.key.parcel.as_str())?;
-    let (notice, history, balance) = tokio::join!(
+    let (notice, history) = tokio::join!(
         before_deadline(
             deadline,
             read_notice(request, client, sources, &requested_ain)
@@ -142,7 +143,6 @@ async fn collect_sources(
             deadline,
             read_history(request, client, sources, &requested_ain)
         ),
-        before_deadline(deadline, read_balance(request, client, sources)),
     );
     let notices = match notice {
         Ok(value) => value,
@@ -180,14 +180,7 @@ async fn collect_sources(
             ),
         ),
     };
-    let balances = balance.unwrap_or_else(|_| {
-        coverage(
-            CoverageCapability::Balances,
-            CoverageStatus::Unavailable,
-            "The ordinary county balance viewer could not be verified. No balance is inferred.",
-            request.requested_at,
-        )
-    });
+    let balances = read_balance(request, &sources.balance);
     let result = TaxRead {
         observations,
         coverage: vec![notices, payments, balances],
@@ -307,12 +300,14 @@ async fn read_notice(
             .starts_with("record not found")
     });
     if no_record {
-        return Ok(coverage(
+        let mut result = coverage(
             CoverageCapability::Notices,
             CoverageStatus::Unavailable,
             "The ordinary bill viewer reported no record for this lookup. This is not proof that no notice exists; existing notices are unchanged.",
             request.requested_at,
-        ));
+        );
+        result.reason = Some(CoverageReason::SourceLimit);
+        return Ok(result);
     }
     // The verified current response has no bill for the configured parcel. A
     // future document response is not silently treated as parsed tax evidence.
@@ -320,37 +315,17 @@ async fn read_notice(
         "county bill viewer returned an unrecognized document response",
     ))
 }
-async fn read_balance(
-    request: &CountySyncRequest,
-    client: &Client,
-    sources: &Sources,
-) -> Result<Coverage, CountyError> {
-    let html = body(
-        client
-            .get(sources.balance.clone())
-            .send()
-            .await
-            .map_err(|_| CountyError::Unavailable)?,
-    )
-    .await?;
-    let document = Html::parse_document(&html);
-    let forms: Vec<_> = document.select(&selector("form#termsForm")?).collect();
-    if forms.len() == 1
-        && forms[0]
-            .select(&selector("button.g-recaptcha")?)
-            .next()
-            .is_some()
-    {
-        return Ok(coverage(
-            CoverageCapability::Balances,
-            CoverageStatus::Unavailable,
-            "The ordinary balance viewer requires Google reCAPTCHA verification at its terms form. Human verification is required; no challenge is bypassed and no balance is inferred.",
-            request.requested_at,
-        ));
-    }
-    Err(invalid(
-        "county balance viewer did not expose a verified read-only lookup",
-    ))
+fn read_balance(request: &CountySyncRequest, source: &Url) -> Coverage {
+    let mut result = coverage(
+        CoverageCapability::Balances,
+        CoverageStatus::Unavailable,
+        format!(
+            "Balances use the ordinary browser inquiry at {source}. Its published snapshot can be imported for the confirmed property. Complete verification only if the site presents a challenge; no balance is inferred from this server-side check."
+        ),
+        request.requested_at,
+    );
+    result.reason = Some(CoverageReason::BrowserCollectionRequired);
+    result
 }
 
 #[derive(Deserialize)]
@@ -475,7 +450,7 @@ fn parse_page(bytes: &str, requested_ain: &str) -> Result<ParsedPage, CountyErro
         total: meta.records,
     })
 }
-fn cents(value: &str) -> Result<i64, CountyError> {
+pub(super) fn cents(value: &str) -> Result<i64, CountyError> {
     let mut value = value.trim();
     let negative = value.starts_with('-');
     if negative {
@@ -740,8 +715,8 @@ mod tests {
     use crate::{
         county::{CountyError, CountySyncRequest},
         tax::ledger::{
-            BindingKey, CountyFips, CoverageCapability, CoverageStatus, Evidence, ObservationData,
-            ParcelId, PaymentStatus, PropertyBinding, SourceKind,
+            BindingKey, CountyFips, CoverageCapability, CoverageReason, CoverageStatus, Evidence,
+            ObservationData, ParcelId, PaymentStatus, PropertyBinding, SourceKind,
         },
     };
     use chrono::{TimeZone, Utc};
@@ -1014,10 +989,13 @@ mod tests {
                     && v.status == CoverageStatus::Unavailable
                     && v.detail.contains("no record"))
         );
-        assert!(read.coverage.iter().any(
-            |v| v.capability == CoverageCapability::Balances && v.detail.contains("reCAPTCHA")
-        ));
-        assert_eq!(site.requests.lock().unwrap().len(), 6);
+        assert!(
+            read.coverage
+                .iter()
+                .any(|v| v.capability == CoverageCapability::Balances
+                    && v.reason == Some(CoverageReason::BrowserCollectionRequired))
+        );
+        assert_eq!(site.requests.lock().unwrap().len(), 5);
     }
     #[tokio::test]
     async fn notice_outage_does_not_discard_working_payment_reads() {

@@ -284,7 +284,9 @@ async def test_a_changed_property_label_invalidates_the_exact_setup_preview(
 async def test_confirmation_works_on_a_normal_insecure_ha_origin(
     property_backend: PropertyBackend, page: Page
 ) -> None:
-    origin = "http://example.invalid"
+    # A reserved documentation address models a normal HTTP LAN origin. Every
+    # request is routed to this test's real local service; no network site is used.
+    origin = "http://192.0.2.1"
 
     async def proxy(route: Route) -> None:
         path = route.request.url.removeprefix(origin)
@@ -386,9 +388,15 @@ async def test_sync_display_is_bounded_and_never_calls_running_work_completed(
     await property_backend.seed(evidence_input())
     await login(page, property_backend)
     await page.get_by_role("button", name="Property", exact=True).click()
-    await page.clock.install()
     polling = asyncio.Event()
     release = asyncio.Event()
+    posts: list[str] = []
+
+    def record(request: Request) -> None:
+        if request.method == "POST" and request.url.endswith("/v1/sync"):
+            posts.append(request.url)
+
+    page.on("request", record)
 
     async def delayed(route: Route) -> None:
         polling.set()
@@ -404,16 +412,17 @@ async def test_sync_display_is_bounded_and_never_calls_running_work_completed(
         response = await receipt.value
         assert response.status == 202
         await expect(page.locator("#sync-status")).to_contain_text("still running")
-        await page.clock.fast_forward(750)
         await asyncio.wait_for(polling.wait(), 5)
         await expect(page.locator("#sync-status")).not_to_contain_text("completed")
-        await page.clock.fast_forward(120001)
+        # Playwright's clock is context-wide, including the user's other tabs
+        # when testing through configured Chrome. Exercise the real deadline.
         await expect(
             page.get_by_role("button", name="Resume county check", exact=True)
-        ).to_be_enabled()
+        ).to_be_enabled(timeout=125000)
         await expect(page.locator("#sync-status")).to_contain_text(
             "no new check will be submitted"
         )
+        assert len(posts) == 1
     finally:
         release.set()
         await page.unroute_all(behavior="wait")
