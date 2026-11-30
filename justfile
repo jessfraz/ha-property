@@ -16,7 +16,7 @@ ha-installed:
     uv sync --frozen
     uv run --frozen ruff check custom_components tests_ha tests_web scripts
     uv run --frozen ruff format --check custom_components tests_ha tests_web scripts
-    uv run --frozen ty check --error-on-warning custom_components tests_ha tests_web
+    uv run --frozen ty check --error-on-warning custom_components tests_ha tests_web scripts/collect_county_balance.py
     PROPERTY_TEST_BINARY="{{justfile_directory()}}/target/debug/property" PROPERTY_TEST_CLI_BINARY="{{justfile_directory()}}/target/debug/ha-property" uv run --frozen pytest tests_ha
 
 frontend:

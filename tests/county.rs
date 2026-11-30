@@ -31,7 +31,7 @@ fn property() -> PropertyBinding {
 }
 
 #[test]
-fn la_capabilities_expose_real_reads_and_keep_the_human_balance_boundary_explicit() {
+fn la_capabilities_expose_http_sources_and_the_ordinary_browser_balance_reader() {
     let county = LosAngeles::new();
     let capabilities = county.capabilities();
     assert_eq!(capabilities.len(), 4);
@@ -50,7 +50,7 @@ fn la_capabilities_expose_real_reads_and_keep_the_human_balance_boundary_explici
     assert_eq!(
         capabilities
             .iter()
-            .filter(|value| value.mode == CollectionMode::ManualImport)
+            .filter(|value| value.mode == CollectionMode::BrowserWorker)
             .count(),
         1
     );

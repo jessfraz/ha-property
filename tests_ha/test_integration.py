@@ -104,6 +104,8 @@ async def test_native_entities_preserve_unknown_zero_outage_and_recovery(
     entry: PropertyConfigEntry,
     backend: Backend,
 ) -> None:
+    backend.document["issues"] = [{"code": "coverage_unknown"}]
+    await entry.runtime_data.async_refresh()
     state = hass.states.get("sensor.property_latest_observed_balance")
     assert state is not None and state.state == "unknown"
     assert hass.states.is_state("sensor.property_needs_attention", "2")
@@ -115,6 +117,7 @@ async def test_native_entities_preserve_unknown_zero_outage_and_recovery(
         {"capability": capability, "status": "complete"}
         for capability in ("notices", "assessments", "balances", "payments")
     ]
+    backend.document["issues"] = []
     await entry.runtime_data.async_refresh()
     assert hass.states.is_state("sensor.property_latest_observed_balance", "0")
     assert (DOMAIN, f"{entry.entry_id}_coverage") not in registry.issues
@@ -244,3 +247,26 @@ async def test_http_bridge_has_no_payment_route_and_blocks_destination_selection
     response = await client.get("/api/property/v1/tax/bills?limit=1&page_token=example")
     assert response.status == 200
     assert (await response.json())["next_page"] == "example-next-page"
+
+
+async def test_source_limits_remain_visible_without_a_permanent_repair(
+    hass: HomeAssistant,
+    entry: PropertyConfigEntry,
+    backend: Backend,
+) -> None:
+    backend.document["coverage"] = [
+        {"capability": capability, "status": "partial"}
+        for capability in ("notices", "assessments", "balances", "payments")
+    ]
+    backend.document["issues"] = [{"code": "unknown_property_balance"}]
+    await entry.runtime_data.async_refresh()
+    assert hass.states.is_state("sensor.property_county_coverage", "incomplete")
+    registry = ir.async_get(hass)
+    assert registry.async_get_issue(DOMAIN, f"{entry.entry_id}_coverage") is None
+    assert hass.states.is_state("sensor.property_latest_observed_balance", "unknown")
+    backend.document["issues"] = [{"code": "coverage_gap"}]
+    await entry.runtime_data.async_refresh()
+    assert registry.async_get_issue(DOMAIN, f"{entry.entry_id}_coverage") is not None
+    backend.document["issues"] = [{"code": "unknown_property_balance"}]
+    await entry.runtime_data.async_refresh()
+    assert registry.async_get_issue(DOMAIN, f"{entry.entry_id}_coverage") is None

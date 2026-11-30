@@ -3,6 +3,13 @@ yanked = "deny"
 # Upstream libraries choose their transitive dependencies. Maintenance failures
 # still block direct dependencies; vulnerabilities are checked throughout.
 unmaintained = "workspace"
+ignore = [
+  # Maintenance-only notices have no patched release. Chrono is also required
+  # by Dropshot/Schemars/slog-term; keep the ledger's typed dates and timezone
+  # rules while an upstream-supported migration becomes available.
+  { id = "RUSTSEC-2026-0543", reason = "Chrono maintenance notice; no patched release and unavoidable upstream dependencies. Actual vulnerability checks remain enabled." },
+  { id = "RUSTSEC-2026-0555", reason = "chrono-tz maintenance notice; no patched release. Preserve qualified county timezone and DST behavior pending an upstream migration." },
+]
 
 [licenses]
 allow = [

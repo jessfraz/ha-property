@@ -450,6 +450,7 @@ fn coverage(status: CoverageStatus, detail: &str, checked_at: DateTime<Utc>) -> 
     ]
     .into_iter()
     .map(|capability| Coverage {
+        reason: None,
         capability,
         status: status.clone(),
         checked_at,

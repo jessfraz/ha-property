@@ -350,6 +350,19 @@
         ],
         "type": "object"
       },
+      "BrowserBalancePage": {
+        "additionalProperties": false,
+        "properties": {
+          "text": {
+            "description": "Visible text from the inquiry result, not HTML, cookies, or auth state.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "type": "object"
+      },
       "CountyFips": {
         "description": "Five digits: two state digits followed by three county digits. Never a ZIP.",
         "type": "string"
@@ -396,6 +409,14 @@
           "detail": {
             "type": "string"
           },
+          "reason": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CoverageReason"
+              }
+            ],
+            "nullable": true
+          },
           "status": {
             "$ref": "#/components/schemas/CoverageStatus"
           }
@@ -414,6 +435,14 @@
           "assessments",
           "balances",
           "payments"
+        ],
+        "type": "string"
+      },
+      "CoverageReason": {
+        "enum": [
+          "source_limit",
+          "browser_collection_required",
+          "collection_failed"
         ],
         "type": "string"
       },
@@ -1327,7 +1356,7 @@
   "info": {
     "description": "Evidence-backed property tax ledger. Bearer authentication or trusted HA ingress. Imports require exact preview hash, If-Match revision and an idempotency key. No payment submission or mark-paid API.",
     "title": "Property API",
-    "version": "0.1.9"
+    "version": "0.1.10"
   },
   "openapi": "3.0.3",
   "paths": {
@@ -1532,6 +1561,59 @@
           }
         },
         "summary": "Apply the exact preview with optimistic revision and durable idempotency protection.",
+        "tags": [
+          "imports"
+        ]
+      }
+    },
+    "/v1/imports/county-balance-preview": {
+      "post": {
+        "operationId": "county_balance_preview",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BrowserBalancePage"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Preview"
+                }
+              }
+            },
+            "description": "successful operation",
+            "headers": {
+              "cache-control": {
+                "required": true,
+                "schema": {
+                  "type": "string"
+                },
+                "style": "simple"
+              },
+              "etag": {
+                "schema": {
+                  "nullable": true,
+                  "type": "string"
+                },
+                "style": "simple"
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Bind a visible county inquiry to the confirmed property before previewing it.",
         "tags": [
           "imports"
         ]

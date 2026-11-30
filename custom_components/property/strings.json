@@ -119,8 +119,8 @@
       "description": "Property could not refresh the ledger. Existing evidence is retained; an outage is not an empty ledger. Check the app connection."
     },
     "coverage_gap": {
-      "title": "Property county evidence is incomplete",
-      "description": "One or more authoritative county capabilities are missing, partial, unsupported, or unavailable. Review coverage in Property. Unknown balances are not zero."
+      "title": "Property county collection needs attention",
+      "description": "A county collection failed or a required source check is missing. Review the affected source in Property. Published history limits stay in coverage details; unknown balances remain unknown."
     }
   },
   "options": {

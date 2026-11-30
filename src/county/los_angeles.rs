@@ -10,6 +10,7 @@ use crate::{
 };
 
 pub mod assessment;
+pub mod balance;
 pub mod tax_collector;
 
 /// Each ordinary county flow is independent. A CAPTCHA or changed dashboard
@@ -36,9 +37,9 @@ impl County for LosAngeles {
             CountyCapability {capability: CoverageCapability::Assessments, mode: CollectionMode::HttpApi,
                 official_url: assessment::LAYER_URL.into(),
                 detail: "Read county-published annual assessment rolls through documented ArcGIS queries. Historical publication coverage remains explicit.".into()},
-            CountyCapability {capability: CoverageCapability::Balances, mode: CollectionMode::ManualImport,
+            CountyCapability {capability: CoverageCapability::Balances, mode: CollectionMode::BrowserWorker,
                 official_url: "https://vcheck.ttc.lacounty.gov/".into(),
-                detail: "Check the ordinary balance viewer. Its current terms form requires human reCAPTCHA verification; no challenge is bypassed or balance inferred.".into()},
+                detail: "Use the ordinary browser balance inquiry and import its verified published snapshot. Stop for an actual verification challenge; never infer one from the presence of its script.".into()},
             CountyCapability {capability: CoverageCapability::Payments, mode: CollectionMode::HttpForm,
                 official_url: "https://ttc.lacounty.gov/property-tax-payment-history/".into(),
                 detail: "Read the public payment-history viewer's current nonce, session and paginated form flow. This is a web adapter, not a promised stable API.".into()},
@@ -79,7 +80,7 @@ impl County for LosAngeles {
         let mut coverage = Vec::new();
         match assessments {
             Ok(Ok(read)) => {observations.extend(read.observations); coverage.push(read.coverage);}
-            _ => coverage.push(Coverage {capability: CoverageCapability::Assessments,
+            _ => coverage.push(Coverage { reason: None,capability: CoverageCapability::Assessments,
                 status: CoverageStatus::Unavailable, checked_at: request.requested_at,
                 detail: "The county assessment source could not be read and bound to the confirmed parcel. Existing assessments are unchanged.".into()}),
         }
@@ -94,7 +95,7 @@ impl County for LosAngeles {
                     CoverageCapability::Payments,
                     CoverageCapability::Balances,
                 ] {
-                    coverage.push(Coverage {capability, status: CoverageStatus::Unavailable, checked_at: request.requested_at,
+                    coverage.push(Coverage { reason: None,capability, status: CoverageStatus::Unavailable, checked_at: request.requested_at,
                         detail: "The ordinary county tax flow did not return verified evidence. Existing notices, balances and payments are unchanged.".into()});
                 }
             }

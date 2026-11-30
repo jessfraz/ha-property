@@ -71,6 +71,7 @@ class PropertyData:
     known_balance_cents: int | None
     last_observed_at: datetime | None
     coverage_gap: bool
+    coverage_repair_required: bool
     installments: tuple[Installment, ...]
 
     @classmethod
@@ -125,11 +126,25 @@ class PropertyData:
         if len({item.id for item in records}) != len(records):
             raise ValueError("Duplicate installment identities")
         coverage_gap = len(complete) < 4
+        coverage_repair_required = False
         for issue in issues:
             if not isinstance(issue, dict) or not isinstance(issue.get("code"), str):
                 raise ValueError("Invalid ledger issue")
             # The Rust ledger owns the freshness rule. Native HA entities only
             # project its result rather than maintaining a second tax rule set.
-            if issue["code"] in {"coverage_gap", "coverage_unknown"}:
+            if issue["code"] in {
+                "coverage_gap",
+                "coverage_unknown",
+                "coverage_incomplete",
+            }:
                 coverage_gap = True
-        return cls(revision, attention, balance, last, coverage_gap, records)
+                coverage_repair_required = True
+        return cls(
+            revision,
+            attention,
+            balance,
+            last,
+            coverage_gap,
+            coverage_repair_required,
+            records,
+        )

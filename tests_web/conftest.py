@@ -134,8 +134,27 @@ async def property_backend(
 
 @pytest.fixture
 async def page(socket_enabled: None) -> AsyncIterator[Page]:
-    """Each case owns and closes a disposable browser, not a user's Chrome tab."""
+    """Use configured Chrome locally, preserving every pre-existing user tab."""
     async with async_playwright() as playwright:
+        endpoint = os.environ.get("PROPERTY_TEST_CHROME_CDP")
+        if endpoint:
+            browser = await playwright.chromium.connect_over_cdp(endpoint)
+            browser_session = await browser.new_browser_cdp_session()
+            page = await browser.contexts[0].new_page()
+            target_id = None
+            try:
+                session = await page.context.new_cdp_session(page)
+                target = await session.send("Target.getTargetInfo")
+                target_id = target["targetInfo"]["targetId"]
+                await page.set_viewport_size({"width": 1180, "height": 900})
+                yield page
+            finally:
+                await page.close()
+                targets = await browser_session.send("Target.getTargets")
+                assert target_id not in {
+                    target["targetId"] for target in targets["targetInfos"]
+                }
+            return
         browser = await playwright.chromium.launch()
         try:
             context = await browser.new_context(viewport={"width": 1180, "height": 900})

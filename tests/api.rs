@@ -12,6 +12,135 @@ use std::{net::SocketAddr, sync::Arc};
 
 const OWNER: &str = "example-owner-credential-at-least-32-characters";
 const INTEGRATION: &str = "example-integration-credential-at-least-32-characters";
+
+// The released v1 consumer rejects additions to each coverage object.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct V1Coverage {
+    capability: property::tax::ledger::CoverageCapability,
+    status: property::tax::ledger::CoverageStatus,
+    checked_at: chrono::DateTime<Utc>,
+    detail: String,
+}
+#[derive(serde::Deserialize)]
+struct V1CoverageResponse {
+    coverage: Vec<V1Coverage>,
+}
+
+#[tokio::test]
+async fn v1_reads_preserve_strict_clients_without_changing_stored_or_preview_evidence() {
+    use property::tax::ledger::{CoverageReason, CoverageStatus};
+
+    let (_dir, store, syncs, _context, server) = setup().await;
+    let origin = format!("http://{}", server.local_addr());
+    let client = reqwest::Client::new();
+    let mut input = input();
+    for source in &mut input.coverage {
+        source.status = CoverageStatus::Partial;
+        source.reason = Some(CoverageReason::SourceLimit);
+    }
+    let preview: Preview = client
+        .post(format!("{origin}/v1/imports/preview"))
+        .bearer_auth(OWNER)
+        .json(&input)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(preview.input, input);
+    store
+        .apply(ApplyRequest {
+            preview,
+            if_match: 0,
+            idempotency_key: "v1-coverage-contract".into(),
+        })
+        .await
+        .unwrap();
+    for path in ["/v1/property", "/v1/summary"] {
+        let response: V1CoverageResponse = client
+            .get(format!("{origin}{path}"))
+            .bearer_auth(OWNER)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(response.coverage.len(), input.coverage.len());
+        for (actual, expected) in response.coverage.iter().zip(&input.coverage) {
+            assert_eq!(actual.capability, expected.capability);
+            assert_eq!(actual.status, expected.status);
+            assert_eq!(actual.checked_at, expected.checked_at);
+            assert_eq!(actual.detail, expected.detail);
+        }
+    }
+    let history: V1CoverageResponse = client
+        .patch(format!("{origin}/v1/property"))
+        .bearer_auth(OWNER)
+        .header("if-match", "\"1\"")
+        .json(&api::PropertyUpdate {
+            bought_on: Some(chrono::NaiveDate::from_ymd_opt(2020, 1, 1).unwrap()),
+        })
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(history.coverage.len(), input.coverage.len());
+    assert_eq!(store.snapshot().await.unwrap().coverage, input.coverage);
+
+    // An old importer receives its exact old input, even with richer stored coverage.
+    for source in &mut input.coverage {
+        source.reason = None;
+    }
+    let preview: Preview = client
+        .post(format!("{origin}/v1/imports/preview"))
+        .bearer_auth(OWNER)
+        .json(&input)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(preview.input, input);
+
+    let mut coverage = store.snapshot().await.unwrap().coverage;
+    coverage[0].reason = Some(CoverageReason::CollectionFailed);
+    store.record_coverage(coverage, 2).await.unwrap();
+    let summary: Reconciliation = client
+        .get(format!("{origin}/v1/summary"))
+        .bearer_auth(OWNER)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(
+        summary
+            .coverage
+            .iter()
+            .all(|source| source.reason.is_none())
+    );
+    assert!(
+        summary
+            .issues
+            .iter()
+            .any(|issue| issue.code == "coverage_gap")
+    );
+    assert_eq!(
+        store.snapshot().await.unwrap().coverage[0].reason,
+        Some(CoverageReason::CollectionFailed)
+    );
+    server.close().await.unwrap();
+    syncs.close().await.unwrap();
+    store.close().await.unwrap();
+}
+
 fn input() -> ImportInput {
     let mut input: ImportInput =
         serde_json::from_str(include_str!("fixtures/import.example.json")).unwrap();
@@ -694,6 +823,101 @@ async fn history_edits_require_admin_valid_dates_and_current_revision() {
             .unwrap();
         assert_eq!(response.status(), 400);
     }
+    server.close().await.unwrap();
+    syncs.close().await.unwrap();
+    store.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn visible_county_balance_preview_preserves_source_age_and_exact_revision() {
+    use property::tax::ledger::{BillIdentity, ObservationData, ParcelId};
+    use serde::Serialize;
+    #[derive(Serialize)]
+    struct PageInput {
+        text: String,
+    }
+    let (_dir, store, syncs, _context, server) = setup().await;
+    let origin = format!("http://{}", server.local_addr());
+    let client = reqwest::Client::new();
+    let mut input = input();
+    input.property.key.parcel = ParcelId::try_from("0000000001".to_owned()).unwrap();
+    let key = input.property.key.clone();
+    let bind = |bill: &mut BillIdentity| {
+        bill.parcel = key.parcel.clone();
+        bill.fiscal_year = 2026;
+        bill.sequence = if bill.sequence == "ANNUAL" {
+            "000"
+        } else {
+            "010"
+        }
+        .into();
+    };
+    input.observations.retain(|observation| {
+        matches!(
+            observation.observation,
+            ObservationData::Notice(_) | ObservationData::Payment(_)
+        )
+    });
+    for observation in &mut input.observations {
+        observation.binding = key.clone();
+        match &mut observation.observation {
+            ObservationData::Notice(notice) => bind(&mut notice.identity),
+            ObservationData::Payment(payment) => {
+                for allocation in &mut payment.allocations {
+                    bind(&mut allocation.bill)
+                }
+            }
+            _ => unreachable!(),
+        }
+    }
+    let preview = store.preview(input).await.unwrap();
+    store
+        .apply(ApplyRequest {
+            preview,
+            if_match: 0,
+            idempotency_key: "county-notices".into(),
+        })
+        .await
+        .unwrap();
+    let original = store.snapshot().await.unwrap();
+    let page = PageInput {
+        text: include_str!("fixtures/county-inquiry.example.txt").into(),
+    };
+    let forbidden = client
+        .post(format!("{origin}/v1/imports/county-balance-preview"))
+        .bearer_auth(INTEGRATION)
+        .json(&page)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(forbidden.status(), 403);
+    let response = client
+        .post(format!("{origin}/v1/imports/county-balance-preview"))
+        .bearer_auth(OWNER)
+        .json(&page)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 200);
+    assert_eq!(response.headers()["etag"], "\"1\"");
+    let preview: Preview = response.json().await.unwrap();
+    assert_eq!(preview.added, 7);
+    assert_eq!(store.snapshot().await.unwrap(), original);
+    assert!(preview.input.observations.iter().all(|observation| {
+        observation.evidence.effective_at
+            == "2026-11-25T08:00:00Z"
+                .parse::<chrono::DateTime<Utc>>()
+                .unwrap()
+    }));
+    let value = store
+        .apply(ApplyRequest {
+            preview,
+            if_match: 1,
+            idempotency_key: "county-balances".into(),
+        })
+        .await
+        .unwrap();
+    assert_eq!(value.added, 7);
     server.close().await.unwrap();
     syncs.close().await.unwrap();
     store.close().await.unwrap();
