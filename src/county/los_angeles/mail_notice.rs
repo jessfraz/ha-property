@@ -155,7 +155,7 @@ pub struct ReviewDates {
 }
 
 fn printed_date(value: &str) -> Option<NaiveDate> {
-    ["%m/%d/%Y", "%m/%d/%y", "%Y-%m-%d"]
+    ["%m/%d/%Y", "%m/%d/%y", "%m-%d-%Y", "%m-%d-%y", "%Y-%m-%d"]
         .iter()
         .filter_map(|format| NaiveDate::parse_from_str(value, format).ok())
         .find(|v| (1900..=2199).contains(&chrono::Datelike::year(v)))
@@ -172,11 +172,13 @@ fn printed_cutoff(value: &str) -> Option<NaiveDateTime> {
 
 /// County OCR may keep a labeled cell on its line or move its value to the next.
 fn labeled_value<'a>(line: &'a str, next: &'a str, label: &str) -> Option<&'a str> {
-    if line == label || line.strip_suffix(':') == Some(label) {
-        Some(next)
-    } else {
-        line.strip_prefix(label)?.strip_prefix(':').map(str::trim)
+    let suffix = line.strip_prefix(label)?;
+    if !suffix.is_empty() && !suffix.starts_with([':', ' ', '\t']) {
+        return None;
     }
+    let suffix = suffix.trim_start();
+    let value = suffix.strip_prefix(':').unwrap_or(suffix).trim();
+    Some(if value.is_empty() { next } else { value })
 }
 
 fn date_hints(lines: &[&str]) -> ReviewDates {
@@ -184,7 +186,16 @@ fn date_hints(lines: &[&str]) -> ReviewDates {
     for (i, &line) in lines.iter().enumerate() {
         let tail = &lines[i + 1..];
         let next = tail.first().copied().unwrap_or("");
-        for label in ["BILL DATE", "NOTICE DATE", "DATE ISSUED"] {
+        // This county form puts the mailing date immediately after its print and
+        // authorization numbers. Elsewhere a mailing deadline can refer to payment.
+        if i >= 2
+            && lines[i - 2].starts_with("PRINT NO.")
+            && lines[i - 1].contains("AUTH. NO.")
+            && let Some(value) = labeled_value(line, next, "MAILED BY")
+        {
+            dates.notice.observe(printed_date(value));
+        }
+        for label in ["BILL DATE", "NOTICE DATE", "DATE ISSUED", "DATE MAILED"] {
             if let Some(value) = labeled_value(line, next, label) {
                 dates.notice.observe(printed_date(value));
             }
@@ -357,12 +368,19 @@ pub fn review(
             && notice.bill_kind == BillKind::Supplemental
             && notice.installments.len() == 2
         {
-            bill.dates.notice.use_recorded(
-                evidence
-                    .effective_at
-                    .with_timezone(&Los_Angeles)
-                    .date_naive(),
-            );
+            if evidence.source == SourceKind::OwnerDocument
+                && evidence
+                    .url
+                    .as_deref()
+                    .is_some_and(|url| url.starts_with("/property-mail-review/"))
+            {
+                bill.dates.notice.use_recorded(
+                    evidence
+                        .effective_at
+                        .with_timezone(&Los_Angeles)
+                        .date_naive(),
+                );
+            }
             for (n, number) in [1, 2].into_iter().enumerate() {
                 if let Some(part) = notice.installments.iter().find(|i| i.number == number) {
                     bill.dates.due[n].use_recorded(part.due_date);
