@@ -39,18 +39,25 @@ def county_page(page: Page) -> None:
 async def collect(parcel: str) -> str:
     # Connect only to the user's existing local Chrome. No browser is launched.
     async with async_playwright() as playwright:
-        browser = await playwright.chromium.connect_over_cdp("http://127.0.0.1:9222")
+        # Keep the borrowed context's media, focus and download settings intact.
+        browser = await playwright.chromium.connect_over_cdp(
+            "http://127.0.0.1:9222", no_defaults=True
+        )
         if not browser.contexts:
             raise ValueError("existing_chrome_required")
         browser_session = await browser.new_browser_cdp_session()
-        page = await browser.contexts[0].new_page()
-        pages = [page]
         created_ids: set[str] = set()
-        page.on("popup", pages.append)
+        pages = [await browser.contexts[0].new_page()]
         try:
+            page = pages[0]
             tab_session = await page.context.new_cdp_session(page)
             target = await tab_session.send("Target.getTargetInfo")
             created_ids.add(target["targetInfo"]["targetId"])
+
+            def remember_popup(popup: Page) -> None:
+                pages.append(popup)
+
+            page.on("popup", remember_popup)
             await page.goto(
                 "https://vcheck.ttc.lacounty.gov/",
                 wait_until="domcontentloaded",
@@ -82,17 +89,27 @@ async def collect(parcel: str) -> str:
         finally:
             # All task tabs, including inquiry popups, belong to this collector.
             # Disconnecting Playwright must leave the user's browser running.
+            cleanup_error: Exception | None = None
             for created in reversed(pages):
-                if not created.is_closed():
-                    tab_session = await created.context.new_cdp_session(created)
-                    target = await tab_session.send("Target.getTargetInfo")
-                    created_ids.add(target["targetInfo"]["targetId"])
-                    await created.close()
+                try:
+                    if not created.is_closed():
+                        try:
+                            tab_session = await created.context.new_cdp_session(created)
+                            target = await tab_session.send("Target.getTargetInfo")
+                            created_ids.add(target["targetInfo"]["targetId"])
+                        finally:
+                            await created.close()
+                except Exception as error:
+                    # One failed lookup or close must not leak the other pages.
+                    if cleanup_error is None:
+                        cleanup_error = error
             targets = await browser_session.send("Target.getTargets")
             if created_ids.intersection(
                 target["targetId"] for target in targets["targetInfos"]
             ):
                 raise ValueError("chrome_cleanup_failed")
+            if cleanup_error is not None:
+                raise cleanup_error
 
 
 def main() -> None:

@@ -442,7 +442,7 @@ fn parse_rolls(
         if request.property.bought_on.is_some() {
             return Ok(AssessmentRead {
                 observations:Vec::new(),
-                coverage:Coverage { reason: None,capability:CoverageCapability::Assessments,status:CoverageStatus::Partial,
+                coverage:Coverage { reason: None, payment_history: Vec::new(),capability:CoverageCapability::Assessments,status:CoverageStatus::Partial,
                     checked_at:request.requested_at,
                     detail:"The county returned no annual roll within the configured history window. The source supplies roll years, not precise assessment event dates; this is not proof that no assessment or bill exists.".into()},
             });
@@ -673,6 +673,7 @@ fn annual_coverage(
 ) -> Coverage {
     let stale = i32::from(latest_year) < observed_at.year();
     Coverage {
+        payment_history: Vec::new(),
         reason: if truncated || rejected > 0 || incomplete > 0 {
             Some(CoverageReason::CollectionFailed)
         } else {

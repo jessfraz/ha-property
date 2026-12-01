@@ -16,7 +16,7 @@ use crate::{
     tax::ledger::{
         Allocation, BillIdentity, CountyFips, Coverage, CoverageCapability, CoverageReason,
         CoverageStatus, Evidence, ImportInput, Observation, ObservationData, Payment,
-        PaymentStatus, SourceKind, TaxError,
+        PaymentHistorySnapshot, PaymentHistorySource, PaymentStatus, SourceKind, TaxError,
     },
 };
 
@@ -101,6 +101,7 @@ fn coverage(
 ) -> Coverage {
     Coverage {
         reason: None,
+        payment_history: Vec::new(),
         capability,
         status,
         detail: detail.into(),
@@ -577,18 +578,20 @@ fn observation(
     } else {
         Vec::new()
     };
-    let payment = Payment {
-        reference: format!("la-payment:{}", record.payment_id),
-        status,
-        amount_cents: amount,
-        allocations,
-    };
     let id = hex::encode(Sha256::digest(
         serde_json::to_vec(&(record, updated, &request.property.key))
             .map_err(|_| invalid("county payment could not be encoded"))?,
     ));
+    // The county can reindex all numeric row IDs between publications. This
+    // identifies one row in one snapshot, never a cross-publication receipt.
+    let payment = Payment {
+        reference: format!("la-history-v2:{id}"),
+        status,
+        amount_cents: amount,
+        allocations,
+    };
     Ok(Observation {
-        id: format!("la-history:{id}"),
+        id: format!("la-history-v2:{id}"),
         binding: request.property.key.clone(),
         evidence: Evidence {
             source: SourceKind::County,
@@ -674,12 +677,30 @@ async fn read_history(
     {
         return Err(invalid("county history source snapshot is in the future"));
     }
-    let observations = records
-        .values()
-        .map(|record| observation(record, updated, request))
-        .collect::<Result<Vec<_>, _>>()?
+    let mut observations = Vec::new();
+    let mut members: BTreeMap<u16, Vec<String>> = BTreeMap::new();
+    for record in records.values() {
+        let row = observation(record, updated, request)?;
+        if request.property.includes_observation(&row) {
+            members
+                .entry(record.tax_year)
+                .or_default()
+                .push(row.id.clone());
+            observations.push(row);
+        }
+    }
+    let effective_from = request.property.history_start()?;
+    let payment_history = members
         .into_iter()
-        .filter(|value| request.property.includes_observation(value))
+        .map(|(fiscal_year, observation_ids)| PaymentHistorySnapshot {
+            source: PaymentHistorySource::LosAngeles,
+            binding: request.property.key.clone(),
+            fiscal_year,
+            effective_from,
+            published_on: updated,
+            collected_at: request.requested_at,
+            observation_ids,
+        })
         .collect();
     let stale = request
         .requested_at
@@ -696,15 +717,14 @@ async fn read_history(
             "Lifetime coverage is not established."
         }
     );
-    Ok((
-        observations,
-        coverage(
-            CoverageCapability::Payments,
-            CoverageStatus::Partial,
-            detail,
-            request.requested_at,
-        ),
-    ))
+    let mut history_coverage = coverage(
+        CoverageCapability::Payments,
+        CoverageStatus::Partial,
+        detail,
+        request.requested_at,
+    );
+    history_coverage.payment_history = payment_history;
+    Ok((observations, history_coverage))
 }
 
 #[cfg(test)]
@@ -734,6 +754,7 @@ mod tests {
 
     #[derive(Clone, Copy)]
     enum Case {
+        Snapshot(SnapshotCase),
         Normal,
         BillOutage,
         BillStall,
@@ -751,6 +772,19 @@ mod tests {
         Fees,
         ConflictingDuplicate,
         NoHistory,
+    }
+    #[derive(Clone, Copy)]
+    enum SnapshotCase {
+        Original,
+        NewerLegacy,
+        OlderPublication,
+        Reindexed,
+        SamePublication,
+        Corrected,
+        DuplicateRows,
+        RemovedRow,
+        OutsideScope,
+        Returned,
     }
     struct Site {
         sources: Sources,
@@ -850,6 +884,40 @@ mod tests {
                                 Case::UnknownInstallment=>records[0].installment_key="0".into(),
                                 Case::Returned=>{let record=&mut records[0];record.group_description="Fictional returned check".into();record.tax_paid=format!("-{}",record.tax_paid);record.total_paid=format!("-{}",record.total_paid);},
                                 _=>{},
+                            }
+                            if let Case::Snapshot(snapshot) = case {
+                                let record = &mut envelope.data.data.as_mut().unwrap()[0];
+                                record.effective_date = "11/05/2020".into();
+                                record.tax_year = if matches!(snapshot, SnapshotCase::OutsideScope) { 2021 } else { 2020 };
+                                let reindexed = !matches!(snapshot, SnapshotCase::Original | SnapshotCase::NewerLegacy);
+                                if reindexed { record.payment_id += 500; }
+                                if matches!(snapshot, SnapshotCase::Corrected | SnapshotCase::NewerLegacy) && page == "1" {
+                                    record.tax_paid = "400.00".into();
+                                    record.total_paid = "400.00".into();
+                                }
+                                if matches!(snapshot, SnapshotCase::DuplicateRows) && page == "2" {
+                                    record.sequence = "000".into();
+                                    record.tax_paid = "600.00".into();
+                                    record.total_paid = "600.00".into();
+                                }
+                                if matches!(snapshot, SnapshotCase::Returned) && page == "2" {
+                                    record.sequence = "000".into();
+                                    record.effective_date = "11/06/2020".into();
+                                    record.tax_paid = "-600.00".into();
+                                    record.total_paid = "-600.00".into();
+                                    record.group_description = "Fictional refund".into();
+                                }
+                                envelope.data.meta.as_mut().unwrap().updated = match snapshot {
+                                    SnapshotCase::NewerLegacy => "2020-11-26",
+                                    SnapshotCase::OlderPublication => "2020-11-25",
+                                    SnapshotCase::Original | SnapshotCase::SamePublication => "2020-11-06",
+                                    _ => "2020-11-07",
+                                }.into();
+                                if matches!(snapshot, SnapshotCase::RemovedRow) {
+                                    let meta = envelope.data.meta.as_mut().unwrap();
+                                    meta.pages = 1;
+                                    meta.records = 1;
+                                }
                             }
                             (200,serde_json::to_string(&envelope).unwrap(),false)
                         },
@@ -1242,5 +1310,633 @@ mod tests {
             Err(CountyError::InvalidCursor)
         ));
         assert!(site.requests.lock().unwrap().is_empty());
+    }
+
+    async fn history_read(case: Case, at: chrono::DateTime<Utc>) -> super::TaxRead {
+        let site = Site::new(case);
+        let mut request = request();
+        request.requested_at = at;
+        collect_sources(&request, &client(), &site.sources, Duration::from_secs(5))
+            .await
+            .unwrap()
+    }
+
+    fn legacy_history(mut read: super::TaxRead) -> super::TaxRead {
+        // This is the actual released import shape, intentionally lacking the
+        // new optional metadata. Exercise migration without rewriting stored rows.
+        #[derive(serde::Serialize)]
+        struct LegacyCoverage {
+            capability: CoverageCapability,
+            status: CoverageStatus,
+            checked_at: chrono::DateTime<Utc>,
+            detail: String,
+        }
+        for (index, row) in read.observations.iter_mut().enumerate() {
+            row.id = row.id.replace("la-history-v2:", "la-history:");
+            let ObservationData::Payment(payment) = &mut row.observation else {
+                panic!("payment expected")
+            };
+            payment.reference = format!("la-payment:{}", 1001 + index);
+        }
+        let legacy = read
+            .coverage
+            .into_iter()
+            .map(|source| LegacyCoverage {
+                capability: source.capability,
+                status: source.status,
+                checked_at: source.checked_at,
+                detail: source.detail,
+            })
+            .collect::<Vec<_>>();
+        read.coverage = serde_json::from_slice(&serde_json::to_vec(&legacy).unwrap()).unwrap();
+        read
+    }
+
+    fn history_notices(
+        rows: &[crate::tax::ledger::Observation],
+    ) -> Vec<crate::tax::ledger::Observation> {
+        use crate::tax::ledger::{BillKind, Installment, Notice, Observation};
+        rows.iter()
+            .enumerate()
+            .map(|(index, row)| {
+                let ObservationData::Payment(payment) = &row.observation else {
+                    panic!("payment expected")
+                };
+                let allocation = &payment.allocations[0];
+                Observation {
+                    id: format!("fictional-history-notice-{index}"),
+                    binding: row.binding.clone(),
+                    evidence: request().property.confirmation,
+                    observation: ObservationData::Notice(Notice {
+                        identity: allocation.bill.clone(),
+                        bill_kind: BillKind::Annual,
+                        supersedes: None,
+                        installments: vec![Installment {
+                            number: 1,
+                            amount_cents: allocation.amount_cents,
+                            due_date: "2030-11-01".parse().unwrap(),
+                            delinquent_at: "2030-12-11T01:00:00Z".parse().unwrap(),
+                            timezone: chrono_tz::America::Los_Angeles,
+                        }],
+                    }),
+                }
+            })
+            .collect()
+    }
+
+    fn history_input(read: super::TaxRead) -> crate::tax::ledger::ImportInput {
+        crate::tax::ledger::ImportInput {
+            property: request().property,
+            observations: read.observations,
+            coverage: read.coverage,
+        }
+    }
+
+    async fn history_import(origin: &str, mut input: crate::tax::ledger::ImportInput, key: &str) {
+        use crate::store::{ApplyRequest, ApplyResult, Preview};
+        use sha2::{Digest, Sha256};
+        let client = reqwest::Client::new();
+        let prior: crate::api::Page<crate::tax::ledger::Observation> = client
+            .get(format!("{origin}/v1/tax/payments?limit=200"))
+            .bearer_auth("fictional-history-owner-credential-32-characters")
+            .send()
+            .await
+            .unwrap()
+            .error_for_status()
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        for row in &mut input.observations {
+            if let Some(existing) = prior.items.iter().find(|existing| existing.id == row.id) {
+                let mut comparison = row.clone();
+                comparison.evidence.observed_at = existing.evidence.observed_at;
+                if comparison == *existing {
+                    *row = existing.clone();
+                }
+            }
+        }
+        let preview: Preview = client
+            .post(format!("{origin}/v1/imports/preview"))
+            .bearer_auth("fictional-history-owner-credential-32-characters")
+            .json(&input)
+            .send()
+            .await
+            .unwrap()
+            .error_for_status()
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(preview.input, input);
+        assert_eq!(
+            preview.hash,
+            hex::encode(Sha256::digest(
+                serde_json::to_vec(&(preview.revision, &input)).unwrap()
+            ))
+        );
+        let revision = preview.revision;
+        let result: ApplyResult = client
+            .post(format!("{origin}/v1/imports"))
+            .bearer_auth("fictional-history-owner-credential-32-characters")
+            .header("if-match", format!("\"{revision}\""))
+            .json(&ApplyRequest {
+                preview,
+                if_match: revision,
+                idempotency_key: key.into(),
+            })
+            .send()
+            .await
+            .unwrap()
+            .error_for_status()
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(result.revision, revision + 1);
+    }
+
+    async fn history_summary(origin: &str) -> crate::tax::reconcile::Reconciliation {
+        reqwest::Client::new()
+            .get(format!("{origin}/v1/summary"))
+            .bearer_auth("fictional-history-owner-credential-32-characters")
+            .send()
+            .await
+            .unwrap()
+            .error_for_status()
+            .unwrap()
+            .json()
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn history_snapshots_reindex_without_double_credit_and_preserve_same_batch_multiplicity()
+    {
+        use crate::{
+            api,
+            store::Store,
+            sync::SyncStore,
+            tax::{ledger::ImportInput, reconcile::InstallmentState},
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path().join("ledger.sqlite3"))
+            .await
+            .unwrap();
+        let syncs = SyncStore::open(dir.path().join("sync.sqlite3"))
+            .await
+            .unwrap();
+        let server = api::start(
+            "127.0.0.1:0".parse().unwrap(),
+            Arc::new(api::Context::new(
+                store.clone(),
+                syncs.clone(),
+                "fictional-history-owner-credential-32-characters",
+            )),
+        )
+        .unwrap();
+        let origin = format!("http://{}", server.local_addr());
+        let at = Utc::now();
+        let original =
+            legacy_history(history_read(Case::Snapshot(SnapshotCase::Original), at).await);
+        let mut observations = history_notices(&original.observations);
+        let originals = original.observations.clone();
+        observations.extend(original.observations);
+        history_import(
+            &origin,
+            ImportInput {
+                property: request().property,
+                observations,
+                coverage: original.coverage,
+            },
+            "history-original",
+        )
+        .await;
+        assert!(
+            history_summary(&origin)
+                .await
+                .installments
+                .iter()
+                .all(|row| row.state == InstallmentState::Paid)
+        );
+        for (index, case) in [SnapshotCase::Reindexed, SnapshotCase::SamePublication]
+            .into_iter()
+            .enumerate()
+        {
+            let read = history_read(
+                Case::Snapshot(case),
+                at + chrono::Duration::minutes(i64::try_from(index).unwrap() + 1),
+            )
+            .await;
+            history_import(
+                &origin,
+                history_input(read),
+                &format!("history-reindexed-{index}"),
+            )
+            .await;
+            let summary = history_summary(&origin).await;
+            assert!(
+                summary
+                    .installments
+                    .iter()
+                    .all(|row| row.state == InstallmentState::Paid),
+                "reindexing one fully paginated source history must not add a second credit"
+            );
+            assert!(
+                !summary
+                    .issues
+                    .iter()
+                    .any(|issue| issue.code == "overallocated_payment")
+            );
+        }
+        let raw = store.snapshot().await.unwrap();
+        assert!(originals.iter().all(|row| raw.observations.contains(row)));
+        assert_eq!(raw.observations.len(), 8);
+        let corrected = history_read(
+            Case::Snapshot(SnapshotCase::Corrected),
+            at + chrono::Duration::minutes(3),
+        )
+        .await;
+        history_import(
+            &origin,
+            history_input(corrected),
+            "history-same-publication-correction",
+        )
+        .await;
+        assert_eq!(
+            history_summary(&origin)
+                .await
+                .installments
+                .iter()
+                .find(|row| row.identity.sequence == "000")
+                .unwrap()
+                .estimated_remaining_cents,
+            Some(20000)
+        );
+        let removed = history_read(
+            Case::Snapshot(SnapshotCase::RemovedRow),
+            at + chrono::Duration::minutes(4),
+        )
+        .await;
+        history_import(&origin, history_input(removed), "history-removed-row").await;
+        assert_eq!(
+            history_summary(&origin)
+                .await
+                .installments
+                .iter()
+                .find(|row| row.identity.sequence == "001")
+                .unwrap()
+                .estimated_remaining_cents,
+            Some(30000)
+        );
+        let read = history_read(
+            Case::Snapshot(SnapshotCase::DuplicateRows),
+            at + chrono::Duration::minutes(5),
+        )
+        .await;
+        history_import(&origin, history_input(read), "history-duplicates").await;
+        let summary = history_summary(&origin).await;
+        assert!(
+            summary
+                .issues
+                .iter()
+                .any(|issue| issue.code == "overallocated_payment")
+        );
+        assert!(
+            summary
+                .installments
+                .iter()
+                .any(|row| row.state == InstallmentState::Contradiction)
+        );
+        if let Some(binary) = std::env::var_os("PROPERTY_V1_CLI_BINARY") {
+            let cli_origin = origin.clone();
+            tokio::task::spawn_blocking(move || {
+                for command in ["summary", "show"] {
+                    let output = std::process::Command::new(&binary)
+                        .args(["--url", &cli_origin, command])
+                        .env(
+                            "PROPERTY_API_TOKEN",
+                            "fictional-history-owner-credential-32-characters",
+                        )
+                        .env_remove("HOME_ASSISTANT_URL")
+                        .env_remove("HOME_ASSISTANT_TOKEN")
+                        .output()
+                        .unwrap();
+                    assert!(
+                        output.status.success(),
+                        "released v1 CLI must decode {command}: {}",
+                        String::from_utf8_lossy(&output.stderr)
+                    );
+                }
+            })
+            .await
+            .unwrap();
+        }
+        server.close().await.unwrap();
+        syncs.close().await.unwrap();
+        store.close().await.unwrap();
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn history_snapshots_correct_source_rows_without_losing_other_years_receipts_or_returns()
+    {
+        use crate::{
+            api,
+            store::Store,
+            sync::SyncStore,
+            tax::{ledger::ImportInput, reconcile::InstallmentState},
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path().join("ledger.sqlite3"))
+            .await
+            .unwrap();
+        let syncs = SyncStore::open(dir.path().join("sync.sqlite3"))
+            .await
+            .unwrap();
+        let server = api::start(
+            "127.0.0.1:0".parse().unwrap(),
+            Arc::new(api::Context::new(
+                store.clone(),
+                syncs.clone(),
+                "fictional-history-owner-credential-32-characters",
+            )),
+        )
+        .unwrap();
+        let origin = format!("http://{}", server.local_addr());
+        let at = Utc::now();
+        let original = history_read(Case::Snapshot(SnapshotCase::Original), at).await;
+        let mut observations = history_notices(&original.observations);
+        observations.extend(original.observations);
+        history_import(
+            &origin,
+            ImportInput {
+                property: request().property,
+                observations,
+                coverage: original.coverage,
+            },
+            "history-correction-original",
+        )
+        .await;
+        let corrected = history_read(
+            Case::Snapshot(SnapshotCase::Corrected),
+            at + chrono::Duration::minutes(1),
+        )
+        .await;
+        history_import(&origin, history_input(corrected), "history-corrected").await;
+        let summary = history_summary(&origin).await;
+        let first = summary
+            .installments
+            .iter()
+            .find(|row| row.identity.sequence == "000")
+            .unwrap();
+        assert_eq!(
+            first.estimated_remaining_cents,
+            Some(20000),
+            "a corrected source snapshot must replace the old posted credit"
+        );
+        assert_eq!(first.state, InstallmentState::Open);
+        // An older source publication retrieved later cannot restore the old credit.
+        let older = history_read(
+            Case::Snapshot(SnapshotCase::SamePublication),
+            at + chrono::Duration::minutes(2),
+        )
+        .await;
+        history_import(&origin, history_input(older), "history-late-old-source").await;
+        let summary = history_summary(&origin).await;
+        assert_eq!(
+            summary
+                .installments
+                .iter()
+                .find(|row| row.identity.sequence == "000")
+                .unwrap()
+                .estimated_remaining_cents,
+            Some(20000)
+        );
+        // Scope rollover and a failed paginated read retain the last verified year.
+        let outside = history_read(
+            Case::Snapshot(SnapshotCase::OutsideScope),
+            at + chrono::Duration::minutes(3),
+        )
+        .await;
+        history_import(&origin, history_input(outside), "history-other-year").await;
+        let failed = history_read(Case::ChangedSnapshot, at + chrono::Duration::minutes(4)).await;
+        assert!(failed.observations.is_empty());
+        history_import(&origin, history_input(failed), "history-failed-pagination").await;
+        let summary = history_summary(&origin).await;
+        assert_eq!(
+            summary
+                .installments
+                .iter()
+                .find(|row| row.identity.sequence == "000")
+                .unwrap()
+                .estimated_remaining_cents,
+            Some(20000)
+        );
+        let stored = store.snapshot().await.unwrap();
+        let mut receipt = stored.observations.iter().find(|row| matches!(&row.observation, ObservationData::Payment(payment) if payment.allocations[0].bill.sequence == "000")).unwrap().clone();
+        receipt.id = "fictional-separate-receipt".into();
+        receipt.evidence.document = "Fictional separate county posting".into();
+        let ObservationData::Payment(payment) = &mut receipt.observation else {
+            panic!("payment expected")
+        };
+        payment.reference = "fictional-separate-receipt".into();
+        payment.amount_cents = 20000;
+        payment.allocations[0].amount_cents = 20000;
+        history_import(
+            &origin,
+            ImportInput {
+                property: request().property,
+                observations: vec![receipt],
+                coverage: Vec::new(),
+            },
+            "history-separate-receipt",
+        )
+        .await;
+        assert_eq!(
+            history_summary(&origin)
+                .await
+                .installments
+                .iter()
+                .find(|row| row.identity.sequence == "000")
+                .unwrap()
+                .state,
+            InstallmentState::Paid
+        );
+        let returned = history_read(
+            Case::Snapshot(SnapshotCase::Returned),
+            at + chrono::Duration::minutes(5),
+        )
+        .await;
+        history_import(&origin, history_input(returned), "history-returned").await;
+        let summary = history_summary(&origin).await;
+        assert_eq!(
+            summary
+                .installments
+                .iter()
+                .find(|row| row.identity.sequence == "000")
+                .unwrap()
+                .state,
+            InstallmentState::Contradiction
+        );
+        // Even if a later history snapshot omits the refund, its evidence remains active.
+        let refresh = history_read(
+            Case::Snapshot(SnapshotCase::Reindexed),
+            at + chrono::Duration::minutes(6),
+        )
+        .await;
+        // This identical immutable observation was already imported with its original retrieval time.
+        let stored = store.snapshot().await.unwrap();
+        let observations = refresh
+            .observations
+            .into_iter()
+            .map(|row| {
+                stored
+                    .observations
+                    .iter()
+                    .find(|prior| prior.id == row.id)
+                    .cloned()
+                    .unwrap_or(row)
+            })
+            .collect();
+        history_import(
+            &origin,
+            ImportInput {
+                property: request().property,
+                observations,
+                coverage: refresh.coverage,
+            },
+            "history-after-return",
+        )
+        .await;
+        assert_eq!(
+            history_summary(&origin)
+                .await
+                .installments
+                .iter()
+                .find(|row| row.identity.sequence == "000")
+                .unwrap()
+                .state,
+            InstallmentState::Contradiction
+        );
+        server.close().await.unwrap();
+        syncs.close().await.unwrap();
+        store.close().await.unwrap();
+    }
+
+    async fn history_snapshot_legacy_publication_order(legacy_first: bool) {
+        use crate::{api, store::Store, sync::SyncStore, tax::reconcile::InstallmentState};
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path().join("ledger.sqlite3"))
+            .await
+            .unwrap();
+        let syncs = SyncStore::open(dir.path().join("sync.sqlite3"))
+            .await
+            .unwrap();
+        let server = api::start(
+            "127.0.0.1:0".parse().unwrap(),
+            Arc::new(api::Context::new(
+                store.clone(),
+                syncs.clone(),
+                "fictional-history-owner-credential-32-characters",
+            )),
+        )
+        .unwrap();
+        let origin = format!("http://{}", server.local_addr());
+        let at = Utc::now();
+        let (legacy, older) = if legacy_first {
+            (
+                legacy_history(history_read(Case::Snapshot(SnapshotCase::NewerLegacy), at).await),
+                history_read(
+                    Case::Snapshot(SnapshotCase::OlderPublication),
+                    at + chrono::Duration::minutes(1),
+                )
+                .await,
+            )
+        } else {
+            (
+                legacy_history(
+                    history_read(
+                        Case::Snapshot(SnapshotCase::NewerLegacy),
+                        at + chrono::Duration::minutes(1),
+                    )
+                    .await,
+                ),
+                history_read(Case::Snapshot(SnapshotCase::OlderPublication), at).await,
+            )
+        };
+        let original_rows = legacy.observations.clone();
+        let notices = history_notices(&older.observations);
+        let (mut first, second) = if legacy_first {
+            (legacy, older)
+        } else {
+            (older, legacy)
+        };
+        first.observations.extend(notices);
+        history_import(&origin, history_input(first), "publication-order-first").await;
+        history_import(&origin, history_input(second), "publication-order-second").await;
+        let summary = history_summary(&origin).await;
+        let first_installment = summary
+            .installments
+            .iter()
+            .find(|row| row.identity.sequence == "000")
+            .unwrap();
+        assert_eq!(
+            first_installment.state,
+            InstallmentState::Contradiction,
+            "an older typed snapshot cannot silently replace a newer legacy publication"
+        );
+        assert!(
+            summary
+                .issues
+                .iter()
+                .any(|issue| issue.code == "payment_history_conflict"
+                    && issue.observation_ids.contains(&original_rows[0].id)),
+            "newer unmatched source evidence must be explicitly visible"
+        );
+        let stored = store.snapshot().await.unwrap();
+        assert!(
+            original_rows
+                .iter()
+                .all(|row| stored.observations.contains(row))
+        );
+        assert_eq!(stored.observations.len(), 6);
+        let refreshed = history_read(
+            Case::Snapshot(SnapshotCase::NewerLegacy),
+            at + chrono::Duration::minutes(2),
+        )
+        .await;
+        history_import(
+            &origin,
+            history_input(refreshed),
+            "publication-order-verified-refresh",
+        )
+        .await;
+        let resolved = history_summary(&origin).await;
+        let first_installment = resolved
+            .installments
+            .iter()
+            .find(|row| row.identity.sequence == "000")
+            .unwrap();
+        assert_eq!(first_installment.state, InstallmentState::Open);
+        assert_eq!(first_installment.estimated_remaining_cents, Some(20000));
+        assert!(
+            !resolved
+                .issues
+                .iter()
+                .any(|issue| issue.code == "payment_history_conflict")
+        );
+        server.close().await.unwrap();
+        syncs.close().await.unwrap();
+        store.close().await.unwrap();
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn history_snapshots_older_first_typed_read_cannot_hide_newer_legacy_evidence() {
+        history_snapshot_legacy_publication_order(true).await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn history_snapshots_newer_legacy_import_cannot_be_hidden_by_existing_older_metadata() {
+        history_snapshot_legacy_publication_order(false).await;
     }
 }

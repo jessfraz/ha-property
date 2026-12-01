@@ -29,6 +29,12 @@ alone is not a verification challenge. Neither missing result becomes zero.
 These web forms are not advertised as stable APIs. Sync never requests support,
 submits payments, changes accounts, or changes existing calendars.
 
+The county [payment-history viewer](https://ttc.lacounty.gov/property-tax-payment-history/)
+can correct or reindex its rows. Credits use the latest fully verified snapshot
+for each returned fiscal year, preserving every raw observation and earlier
+years outside that scope. Failed reads do not replace verified history. Separate
+rows in one snapshot stay separate; receipts and returns retain their evidence.
+
 Native Repairs reports failed collection and missing coverage checks. Normal
 limits on published history remain visible in the app without a permanent
 repair. Old balances retain their actual source date and remain unknown as a

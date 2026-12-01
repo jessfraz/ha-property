@@ -233,6 +233,7 @@ impl SyncStore {
                     }
                     if page.next_cursor.is_some() {
                         for source in &mut page.coverage {
+                            source.payment_history.clear();
                             if source.status == CoverageStatus::Complete {
                                 source.status = CoverageStatus::Partial;
                                 source.detail = "County collection has additional pages; coverage is not complete.".into();
@@ -451,6 +452,7 @@ fn coverage(status: CoverageStatus, detail: &str, checked_at: DateTime<Utc>) -> 
     .into_iter()
     .map(|capability| Coverage {
         reason: None,
+        payment_history: Vec::new(),
         capability,
         status: status.clone(),
         checked_at,

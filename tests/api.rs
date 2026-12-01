@@ -29,15 +29,46 @@ struct V1CoverageResponse {
 
 #[tokio::test]
 async fn v1_reads_preserve_strict_clients_without_changing_stored_or_preview_evidence() {
-    use property::tax::ledger::{CoverageReason, CoverageStatus};
+    use property::tax::ledger::{
+        CoverageCapability, CoverageReason, CoverageStatus, ObservationData,
+        PaymentHistorySnapshot, PaymentHistorySource,
+    };
 
     let (_dir, store, syncs, _context, server) = setup().await;
     let origin = format!("http://{}", server.local_addr());
     let client = reqwest::Client::new();
     let mut input = input();
+    let published_on = Utc::now()
+        .with_timezone(&chrono_tz::America::Los_Angeles)
+        .date_naive();
+    let row = input
+        .observations
+        .iter_mut()
+        .find(|row| matches!(row.observation, ObservationData::Payment(_)))
+        .unwrap();
+    row.id = format!("la-history-v2:{}", "1".repeat(64));
+    row.evidence.document =
+        format!("LA county payment history; source snapshot {published_on}; Fictional posting");
+    row.evidence.url = Some("https://ttc.lacounty.gov/property-tax-payment-history/".into());
+    let ObservationData::Payment(payment) = &mut row.observation else {
+        panic!("payment expected")
+    };
+    payment.reference = row.id.clone();
+    let history = PaymentHistorySnapshot {
+        source: PaymentHistorySource::LosAngeles,
+        binding: input.property.key.clone(),
+        fiscal_year: 2030,
+        effective_from: None,
+        published_on,
+        collected_at: Utc::now(),
+        observation_ids: vec![row.id.clone()],
+    };
     for source in &mut input.coverage {
         source.status = CoverageStatus::Partial;
         source.reason = Some(CoverageReason::SourceLimit);
+        if source.capability == CoverageCapability::Payments {
+            source.payment_history = vec![history.clone()];
+        }
     }
     let preview: Preview = client
         .post(format!("{origin}/v1/imports/preview"))
@@ -95,6 +126,7 @@ async fn v1_reads_preserve_strict_clients_without_changing_stored_or_preview_evi
     // An old importer receives its exact old input, even with richer stored coverage.
     for source in &mut input.coverage {
         source.reason = None;
+        source.payment_history.clear();
     }
     let preview: Preview = client
         .post(format!("{origin}/v1/imports/preview"))

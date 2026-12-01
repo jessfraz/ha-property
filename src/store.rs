@@ -12,6 +12,7 @@ use sqlx::{
 use crate::tax::{
     ledger::{
         Coverage, ImportInput, Observation, PropertyBinding, Snapshot, TaxError, validate_coverage,
+        validate_payment_history,
     },
     reconcile::reconcile,
 };
@@ -384,6 +385,20 @@ impl Store {
         }
         let next_revision = revision.checked_add(1).ok_or(TaxError::Capacity)?;
         let prior: Vec<Coverage> = serde_json::from_str(state.try_get("coverage_json")?)?;
+        if coverage
+            .iter()
+            .flat_map(|source| &source.payment_history)
+            .any(|history| {
+                !prior
+                    .iter()
+                    .flat_map(|source| &source.payment_history)
+                    .any(|saved| saved == history)
+            })
+        {
+            return Err(TaxError::Invalid(
+                "coverage-only updates cannot add payment-history membership",
+            ));
+        }
         let merged = merged_coverage(&prior, &coverage);
         let changed = sqlx::query(UPDATE_COVERAGE_SQL)
             .bind(serde_json::to_string(&merged)?)
@@ -458,11 +473,34 @@ fn merged_coverage(prior: &[Coverage], incoming: &[Coverage]) -> Vec<Coverage> {
             .iter_mut()
             .find(|item| item.capability == value.capability)
         {
-            Some(existing) if existing.checked_at <= value.checked_at => {
-                *existing = value.clone();
+            Some(existing) => {
+                // A failed read still reports its coverage gap, but cannot
+                // supersede a verified history snapshot. Source publication
+                // order is independent of when a response was retrieved.
+                let mut history = existing.payment_history.clone();
+                for snapshot in &value.payment_history {
+                    let newest = history
+                        .iter()
+                        .filter(|prior| prior.same_scope(snapshot))
+                        .map(|prior| prior.order())
+                        .max();
+                    if newest.is_some_and(|order| order > snapshot.order()) {
+                        continue;
+                    }
+                    history.retain(|prior| {
+                        !prior.same_scope(snapshot)
+                            || (prior.order() == snapshot.order() && prior != snapshot)
+                    });
+                    if !history.contains(snapshot) {
+                        history.push(snapshot.clone());
+                    }
+                }
+                if existing.checked_at <= value.checked_at {
+                    *existing = value.clone();
+                }
+                existing.payment_history = history;
             }
             None => merged.push(value.clone()),
-            Some(_) => {}
         }
     }
     merged
@@ -517,6 +555,7 @@ fn build_preview(snapshot: &Snapshot, input: ImportInput) -> Result<Preview, Tax
     if existing.len() > MAX_OBSERVATIONS {
         return Err(TaxError::Capacity);
     }
+    validate_payment_history(&input.coverage, &input.property, &existing)?;
     let candidate = Snapshot {
         revision: snapshot.revision.checked_add(1).ok_or(TaxError::Capacity)?,
         property: Some(

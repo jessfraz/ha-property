@@ -299,6 +299,7 @@ pub fn import_page(
                 "Ordinary county browser inquiry, source snapshot {date}; every displayed bill and installment matched the confirmed ledger. Retrieval does not change the source publication date or establish lifetime coverage."
             ),
             reason: Some(CoverageReason::SourceLimit),
+            payment_history: Vec::new(),
         }],
     };
     result.validate()?;
