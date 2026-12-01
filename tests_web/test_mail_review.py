@@ -72,10 +72,14 @@ panel.route={path:'/00000000-0000-4000-8000-000000000001/demo-letter'};</script>
         raise web.HTTPNotFound
 
     async def property_request(request: web.Request) -> web.Response:
+        body_in = await request.json()
+        if request.match_info["path"] == "imports/mail-notice-review":
+            assert "pages" not in body_in["scan"]
+            body_in["scan"]["pages"] = [OCR]
         status, body = await property_backend.request(
             request.method,
             "/v1/" + request.match_info["path"],
-            await request.json(),
+            body_in,
             {"If-Match": request.headers["If-Match"]}
             if "If-Match" in request.headers
             else None,

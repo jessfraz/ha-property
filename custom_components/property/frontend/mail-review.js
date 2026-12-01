@@ -1,7 +1,7 @@
 // Home Assistant supplies the current user's authenticated transport to custom
 // panels. All private reads and writes still go through the two admin bridges.
 const panelName = 'property-mail-review';
-const routePattern = /^\/([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})\/([a-zA-Z0-9_-]{1,200})\/?$/;
+const routePattern = /^\/([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})\/([a-zA-Z0-9_-]{1,200})(?:\/([1-9][0-9]*)\/([a-f0-9]{64}))?\/?$/;
 const dollars = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
 const calendarDate = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'UTC' });
 const dateLabel = value => calendarDate.format(new Date(`${value}T12:00:00Z`));
@@ -68,10 +68,10 @@ class PropertyMailReview extends HTMLElement {
     const match = routePattern.exec(this.#path);
     if (!match) { this.#status.textContent = 'Choose a completed scan in Mail to review it here.'; return; }
     this.#controller = new AbortController();
-    const [, instance_id, item_id] = match;
+    const [, instance_id, item_id, revision, expected_ocr_sha256] = match;
     const signal = this.#controller.signal;
     this.#status.textContent = 'Opening the selected Mail scan…';
-    this.#load({ instance_id, item_id }, signal).catch(error => this.#error(error, signal));
+    this.#load({ instance_id, item_id, revision, expected_ocr_sha256 }, signal).catch(error => this.#error(error, signal));
   }
 
   #error(error, signal) {
@@ -95,6 +95,10 @@ class PropertyMailReview extends HTMLElement {
     const base = `ha_mail/v1/instances/${reference.instance_id}/items/${reference.item_id}`;
     const item = await this.#request(base, signal);
     if (item.id !== reference.item_id || item.scan_status !== 'completed' || !item.has_pdf) throw new Error('Mail has no completed PDF for this item.');
+    if (reference.revision && String(item.revision) !== reference.revision) throw new Error('Mail has a newer version of this item. The original reviewed version cannot be verified.');
+    const scan = { instance_id: reference.instance_id, item_id: reference.item_id, revision: item.revision, expected_ocr_sha256: reference.expected_ocr_sha256 ?? null };
+    const review = await this.#review(scan, null, signal);
+    if (review.state === 'source_changed') throw new Error('Mail’s scan text changed since this notice was reviewed. The recorded source cannot be verified.');
     const source = el('div', undefined, 'source');
     source.append(el('strong', 'Original Mail scan'), el('span', item.sender || 'Sender unavailable'));
     const pdf = button('View original PDF', async () => {
@@ -112,15 +116,19 @@ class PropertyMailReview extends HTMLElement {
     }, true);
     source.append(pdf); this.#source.replaceChildren(source);
     if (!item.has_ocr) throw new Error('OCR is unavailable for this scan. The PDF remains available in Mail.');
-    const ocr = await this.#request(`${base}/ocr`, signal);
-    const scan = { ...reference, pages: ocr.pages };
-    const review = await this.#review(scan, null, signal);
     this.#status.textContent = '';
     if (review.state === 'unrecognized' || review.state === 'parcel_mismatch') {
       this.#status.textContent = review.state === 'parcel_mismatch' ? 'This notice belongs to a different parcel. It stays in Mail.' : 'This scan does not identify one Los Angeles County supplemental bill. It stays in Mail.';
       return;
     }
-    const details = el('details'); details.append(el('summary', 'Read scanned text'), el('pre', ocr.pages.join('\n\n')));
+    scan.expected_ocr_sha256 = review.ocr_sha256;
+    const details = el('details'); details.append(el('summary', 'Read scanned text'));
+    details.addEventListener('toggle', async () => {
+      if (!details.open || details.querySelector('pre')) return;
+      const text = el('pre', 'Loading scanned text…'); details.append(text);
+      try { const ocr = await this.#request(`${base}/ocr`, signal); text.textContent = ocr.pages.join('\n\n'); }
+      catch (error) { text.remove(); this.#error(error, signal); }
+    });
     this.#source.append(details);
     const verifySource = async () => {
       const latest = await this.#request(base, signal);
@@ -151,6 +159,7 @@ class PropertyMailReview extends HTMLElement {
       try {
         await verifySource();
         const result = await this.#review(scan, confirmed, signal);
+        if (result.state === 'source_changed') throw new Error('Mail updated this scan. Reopen the notice to review the new text.');
         if (result.state === 'conflict') throw new Error('The printed terms conflict with an existing bill. The ledger is unchanged. Check the source before proceeding.');
         if (result.state !== 'ready' && result.state !== 'already_recorded') throw new Error('This scan no longer matches the confirmed property. Reopen the notice.');
         this.#showResult(result, form, confirmed.notice_date, verifySource, signal);
@@ -164,7 +173,7 @@ class PropertyMailReview extends HTMLElement {
     const notice = duplicate ? result.notice : result.preview.input.observations[0].observation.data;
     const heading = el('h2', duplicate ? 'Already in Property' : 'Confirm supplemental bill'); heading.tabIndex = -1;
     const parts = [heading, el('p', `Parcel ${notice.identity.parcel} · ${notice.identity.fiscal_year}–${notice.identity.fiscal_year + 1} · Sequence ${notice.identity.sequence}`, 'meta')];
-    parts.push(el('p', `Notice dated ${dateLabel(noticeDate)}`));
+    parts.push(el('p', `${duplicate ? "Recorded evidence date" : "Notice dated"} ${dateLabel(duplicate ? result.notice_date : noticeDate)}`));
     for (const item of notice.installments) {
       const row = el('article'); row.append(el('h3', `Installment ${item.number}`), el('strong', dollars.format(item.amount_cents / 100)), el('p', `Due ${dateLabel(item.due_date)}`), el('p', `Delinquent after ${deadline.format(new Date(item.delinquent_at))} (Los Angeles)`)); parts.push(row);
     }

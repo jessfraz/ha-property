@@ -23,6 +23,8 @@ use crate::{
 pub struct MailScan {
     pub instance_id: Uuid,
     pub item_id: String,
+    pub revision: i64,
+    pub expected_ocr_sha256: Option<String>,
     pub pages: Vec<String>,
 }
 
@@ -54,10 +56,16 @@ pub struct PrintedInstallment {
 pub enum MailReview {
     Unrecognized,
     ParcelMismatch,
+    SourceChanged,
     NeedsReview(ScannedBill),
-    AlreadyRecorded { notice: Notice },
+    AlreadyRecorded {
+        notice: Notice,
+        notice_date: NaiveDate,
+    },
     Conflict,
-    Ready { preview: Box<Preview> },
+    Ready {
+        preview: Box<Preview>,
+    },
 }
 
 /// The coupon repeats the assessor's number, tax year and bill sequence. A
@@ -118,9 +126,10 @@ pub struct ScannedBill {
     pub fiscal_year: u16,
     pub sequence: String,
     pub amounts: [Option<i64>; 2],
+    pub ocr_sha256: String,
 }
 
-fn identify(scan: &MailScan) -> Option<ScannedBill> {
+fn identify(scan: &MailScan, ocr_sha256: String) -> Option<ScannedBill> {
     let text = scan.pages.join("\n").to_ascii_uppercase();
     let lines: Vec<_> = text.lines().map(str::trim).collect();
     let years: BTreeSet<_> = lines.iter().filter_map(|line| fiscal_year(line)).collect();
@@ -139,6 +148,7 @@ fn identify(scan: &MailScan) -> Option<ScannedBill> {
     let (parcel, coupon_year, sequence) = identities.into_iter().next()?;
     let fiscal_year = *years.first()?;
     (coupon_year == fiscal_year % 100 && sequence != "000").then(|| ScannedBill {
+        ocr_sha256,
         parcel,
         fiscal_year,
         sequence,
@@ -190,7 +200,8 @@ pub fn review(
     now: DateTime<Utc>,
 ) -> Result<MailReview, TaxError> {
     let MailReviewRequest { scan, confirmed } = request;
-    if !valid_mail_item(&scan.item_id)
+    if scan.revision < 1
+        || !valid_mail_item(&scan.item_id)
         || scan.pages.len() > 256
         || scan.pages.iter().map(String::len).sum::<usize>() > 1024 * 1024
     {
@@ -201,7 +212,15 @@ pub fn review(
     let property = snapshot.property.as_ref().ok_or(TaxError::Invalid(
         "confirm the Property parcel before reviewing a scan",
     ))?;
-    let Some(bill) = identify(&scan) else {
+    let digest = hex::encode(Sha256::digest(serde_json::to_vec(&scan.pages)?));
+    if scan
+        .expected_ocr_sha256
+        .as_ref()
+        .is_some_and(|expected| *expected != digest)
+    {
+        return Ok(MailReview::SourceChanged);
+    }
+    let Some(bill) = identify(&scan, digest) else {
         return Ok(MailReview::Unrecognized);
     };
     if property.key.jurisdiction != CountyFips::los_angeles()
@@ -212,12 +231,18 @@ pub fn review(
     let Some(terms) = confirmed else {
         return Ok(MailReview::NeedsReview(bill));
     };
+    if scan.expected_ocr_sha256.is_none() {
+        return Err(TaxError::Invalid(
+            "review this exact scan before confirming its terms",
+        ));
+    }
     let (effective_at, installments) = terms.ledger_terms(now)?;
     let path = format!(
         "/property-mail-review/{}/{}",
         scan.instance_id, scan.item_id
     );
     let key = hex::encode(Sha256::digest(path.as_bytes()));
+    let pinned_path = format!("{path}/{}/{}", scan.revision, bill.ocr_sha256);
     let mut identity = BillIdentity {
         jurisdiction: property.key.jurisdiction.clone(),
         parcel: property.key.parcel.clone(),
@@ -226,14 +251,13 @@ pub fn review(
         // The county uses this identity until a revised bill supplies a version.
         source_version: "unversioned".into(),
     };
+    let observation_id = format!("mail-notice:{key}");
     let mut existing = None;
     for observation in &snapshot.observations {
         let ObservationData::Notice(notice) = &observation.observation else {
             continue;
         };
-        if observation.evidence.url.as_deref() == Some(&path)
-            && !notice.identity.same_bill(&identity)
-        {
+        if observation.id == observation_id && !notice.identity.same_bill(&identity) {
             return Ok(MailReview::Conflict);
         }
         if !notice.identity.same_bill(&identity) {
@@ -247,11 +271,12 @@ pub fn review(
         {
             return Ok(MailReview::Conflict);
         }
-        existing = Some(notice);
+        existing = Some((notice, observation.evidence.effective_at));
     }
-    if let Some(notice) = existing {
+    if let Some((notice, effective)) = existing {
         return Ok(MailReview::AlreadyRecorded {
             notice: notice.clone(),
+            notice_date: effective.with_timezone(&Los_Angeles).date_naive(),
         });
     }
     // Earlier county credits or balances can establish a version even while the
@@ -286,12 +311,12 @@ pub fn review(
     let input = ImportInput {
         property: property.clone(),
         observations: vec![Observation {
-            id: format!("mail-notice:{key}"),
+            id: observation_id,
             binding: property.key.clone(),
             evidence: Evidence {
                 source: SourceKind::OwnerDocument,
                 document: "Supplemental secured property tax bill scanned in Mail".into(),
-                url: Some(path),
+                url: Some(pinned_path),
                 observed_at: now,
                 effective_at,
             },

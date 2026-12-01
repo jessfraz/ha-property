@@ -3,6 +3,7 @@
 import asyncio
 import json
 
+import pytest
 from homeassistant.core import HomeAssistant
 from pytest_homeassistant.common import MockUser
 from pytest_homeassistant.typing import ClientSessionGenerator
@@ -172,3 +173,55 @@ async def test_admin_revocation_during_io_blocks_the_result(
     await hass.auth.async_update_user(hass_admin_user, is_active=False)
     backend.release.set()
     assert (await pending).status == 403
+
+
+async def test_mail_review_uses_the_selected_scans_canonical_pages(
+    hass: HomeAssistant,
+    hass_client: ClientSessionGenerator,
+    entry: PropertyConfigEntry,
+    backend: Backend,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A caller can identify its source and confirm terms, never supply its OCR."""
+    from types import SimpleNamespace
+
+    from homeassistant.auth.models import User
+
+    from custom_components.property import http
+
+    client = await hass_client()
+    ref = {
+        "instance_id": "00000000-0000-4000-8000-000000000001",
+        "item_id": "fictional-scan",
+        "revision": 2,
+        "expected_ocr_sha256": None,
+    }
+    url = f"{PREFIX}/imports/mail-notice-review"
+    response = await client.post(
+        url, json={"scan": {**ref, "pages": ["substitution"]}, "confirmed": None}
+    )
+    assert response.status == 400
+    response = await client.post(url, json={"scan": ref, "confirmed": None})
+    assert response.status == 503
+
+    async def read_scan(
+        owner: HomeAssistant, user: User, instance: str, item: str, revision: int
+    ) -> tuple[str, ...]:
+        assert owner is hass and user.is_active and user.is_admin
+        assert (instance, item, revision) == (ref["instance_id"], ref["item_id"], 2)
+        return ("Printed notice from the selected scan",)
+
+    hass.config.components.add("ha_mail")
+    monkeypatch.setattr(
+        http, "import_module", lambda _: SimpleNamespace(async_read_scan=read_scan)
+    )
+    await client.post(url, json={"scan": ref, "confirmed": None})
+    sent = next(
+        request
+        for request in backend.requests
+        if request[1] == "/v1/imports/mail-notice-review"
+    )
+    assert json.loads(sent[2])["scan"] == {
+        **ref,
+        "pages": ["Printed notice from the selected scan"],
+    }
