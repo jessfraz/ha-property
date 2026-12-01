@@ -120,12 +120,115 @@ fn coupon_amount(lines: &[&str], label: &str) -> Option<i64> {
     }
 }
 
+/// Keep a missing field distinct from conflicting or unreadable printed evidence.
+#[derive(Default, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "source", content = "value", rename_all = "snake_case")]
+pub enum DateHint<T> {
+    #[default]
+    Missing,
+    Unclear,
+    Scan(T),
+    Recorded(T),
+}
+
+impl<T: Copy + Eq> DateHint<T> {
+    fn observe(&mut self, next: Option<T>) {
+        match (&*self, next) {
+            (Self::Missing, Some(value)) => *self = Self::Scan(value),
+            (Self::Scan(a), Some(b)) if *a == b => {}
+            _ => *self = Self::Unclear,
+        }
+    }
+
+    fn use_recorded(&mut self, value: T) {
+        if matches!(self, Self::Missing) {
+            *self = Self::Recorded(value);
+        }
+    }
+}
+
+#[derive(Default, Serialize, Deserialize, JsonSchema)]
+pub struct ReviewDates {
+    pub notice: DateHint<NaiveDate>,
+    pub due: [DateHint<NaiveDate>; 2],
+    pub cutoff: [DateHint<NaiveDateTime>; 2],
+}
+
+fn printed_date(value: &str) -> Option<NaiveDate> {
+    ["%m/%d/%Y", "%m/%d/%y", "%Y-%m-%d"]
+        .iter()
+        .filter_map(|format| NaiveDate::parse_from_str(value, format).ok())
+        .find(|v| (1900..=2199).contains(&chrono::Datelike::year(v)))
+}
+
+fn printed_cutoff(value: &str) -> Option<NaiveDateTime> {
+    let (day, time) = value.split_once(' ')?;
+    let time = time.trim().replace("P.M.", "PM").replace("A.M.", "AM");
+    let time = ["%I:%M %p", "%H:%M"]
+        .iter()
+        .find_map(|format| chrono::NaiveTime::parse_from_str(&time, format).ok())?;
+    Some(printed_date(day)?.and_time(time))
+}
+
+/// County OCR may keep a labeled cell on its line or move its value to the next.
+fn labeled_value<'a>(line: &'a str, next: &'a str, label: &str) -> Option<&'a str> {
+    if line == label || line.strip_suffix(':') == Some(label) {
+        Some(next)
+    } else {
+        line.strip_prefix(label)?.strip_prefix(':').map(str::trim)
+    }
+}
+
+fn date_hints(lines: &[&str]) -> ReviewDates {
+    let mut dates = ReviewDates::default();
+    for (i, &line) in lines.iter().enumerate() {
+        let tail = &lines[i + 1..];
+        let next = tail.first().copied().unwrap_or("");
+        for label in ["BILL DATE", "NOTICE DATE", "DATE ISSUED"] {
+            if let Some(value) = labeled_value(line, next, label) {
+                dates.notice.observe(printed_date(value));
+            }
+        }
+        let labels = [
+            (
+                "1ST INSTALLMENT DUE",
+                "1ST INSTALLMENT DUE DATE",
+                "1ST INSTALLMENT DELINQUENT AFTER",
+            ),
+            (
+                "2ND INSTALLMENT DUE",
+                "2ND INSTALLMENT DUE DATE",
+                "2ND INSTALLMENT DELINQUENT AFTER",
+            ),
+        ];
+        for (number, (coupon, due, cutoff)) in labels.into_iter().enumerate() {
+            if line == coupon && tail.get(1) == Some(&"PAYMENT DUE") {
+                dates.due[number].observe(tail.get(2).and_then(|s| printed_date(s)));
+            }
+            if let Some(value) = labeled_value(line, next, due) {
+                dates.due[number].observe(printed_date(value));
+            }
+            if let Some(value) = labeled_value(line, next, cutoff) {
+                dates.cutoff[number].observe(printed_cutoff(value));
+            }
+        }
+        // The two summary headers and their date column are ordered first, second.
+        if line == "FIRST INSTALLMENT TAXES DUE" && next == "SECOND INSTALLMENT TAXES DUE" {
+            for (n, hint) in dates.due.iter_mut().enumerate() {
+                hint.observe(tail.get(n + 1).and_then(|value| printed_date(value)));
+            }
+        }
+    }
+    dates
+}
+
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct ScannedBill {
     pub parcel: String,
     pub fiscal_year: u16,
     pub sequence: String,
     pub amounts: [Option<i64>; 2],
+    pub dates: ReviewDates,
     pub ocr_sha256: String,
 }
 
@@ -152,6 +255,7 @@ fn identify(scan: &MailScan, ocr_sha256: String) -> Option<ScannedBill> {
         parcel,
         fiscal_year,
         sequence,
+        dates: date_hints(&lines),
         amounts: [
             coupon_amount(&lines, "1ST INSTALLMENT DUE"),
             coupon_amount(&lines, "2ND INSTALLMENT DUE"),
@@ -220,7 +324,7 @@ pub fn review(
     {
         return Ok(MailReview::SourceChanged);
     }
-    let Some(bill) = identify(&scan, digest) else {
+    let Some(mut bill) = identify(&scan, digest) else {
         return Ok(MailReview::Unrecognized);
     };
     if property.key.jurisdiction != CountyFips::los_angeles()
@@ -228,7 +332,45 @@ pub fn review(
     {
         return Ok(MailReview::ParcelMismatch);
     }
+    let mut identity = BillIdentity {
+        jurisdiction: property.key.jurisdiction.clone(),
+        parcel: property.key.parcel.clone(),
+        fiscal_year: bill.fiscal_year,
+        sequence: bill.sequence.clone(),
+        // The county uses this identity until a revised bill supplies a version.
+        source_version: "unversioned".into(),
+    };
     let Some(terms) = confirmed else {
+        // A single recorded supplemental notice can supply dates absent on its copy.
+        // Contradictory printed values stay unresolved, and a new bill gets no defaults.
+        let mut notices = snapshot
+            .observations
+            .iter()
+            .filter_map(|o| match &o.observation {
+                ObservationData::Notice(n) if n.identity.same_bill(&identity) => {
+                    Some((n, &o.evidence))
+                }
+                _ => None,
+            });
+        if let Some((notice, evidence)) = notices.next()
+            && notices.next().is_none()
+            && notice.bill_kind == BillKind::Supplemental
+            && notice.installments.len() == 2
+        {
+            bill.dates.notice.use_recorded(
+                evidence
+                    .effective_at
+                    .with_timezone(&Los_Angeles)
+                    .date_naive(),
+            );
+            for (n, number) in [1, 2].into_iter().enumerate() {
+                if let Some(part) = notice.installments.iter().find(|i| i.number == number) {
+                    bill.dates.due[n].use_recorded(part.due_date);
+                    bill.dates.cutoff[n]
+                        .use_recorded(part.delinquent_at.with_timezone(&Los_Angeles).naive_local());
+                }
+            }
+        }
         return Ok(MailReview::NeedsReview(bill));
     };
     if scan.expected_ocr_sha256.is_none() {
@@ -243,14 +385,6 @@ pub fn review(
     );
     let key = hex::encode(Sha256::digest(path.as_bytes()));
     let pinned_path = format!("{path}/{}/{}", scan.revision, bill.ocr_sha256);
-    let mut identity = BillIdentity {
-        jurisdiction: property.key.jurisdiction.clone(),
-        parcel: property.key.parcel.clone(),
-        fiscal_year: bill.fiscal_year,
-        sequence: bill.sequence,
-        // The county uses this identity until a revised bill supplies a version.
-        source_version: "unversioned".into(),
-    };
     let observation_id = format!("mail-notice:{key}");
     let mut existing = None;
     for observation in &snapshot.observations {

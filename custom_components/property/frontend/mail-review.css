@@ -24,3 +24,5 @@ button + button { margin-inline-start: .5rem; } a { color: var(--primary-color, 
 
 iframe { width: 100%; height: min(60vh, 45rem); margin-block-start: 1rem; border: 1px solid var(--divider-color, GrayText); border-radius: .5rem; }
 @media (min-width: 65rem) { :host([show-source]) main { max-width: 86rem; display: grid; grid-template-columns: 1fr 1fr; gap: 0 1rem; align-items: start; } :host([show-source]) h1, :host([show-source]) [role=status] { grid-column: 1/-1; } :host([show-source]) fieldset { grid-template-columns: 1fr; } }
+
+label small { color: var(--secondary-text-color, GrayText); font-weight: normal; }

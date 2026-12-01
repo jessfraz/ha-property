@@ -53,6 +53,9 @@ coupon amounts. Check both amounts, due dates and local delinquency cutoffs
 against the paper before previewing. A matching existing notice is read-only.
 Conflicting terms stay unresolved. Adding a new notice uses the ledger's normal
 revision-checked import and leaves payment history and county coverage intact.
+The form fills dates that can be read unambiguously. A unique matching bill
+can supply missing dates from the ledger. Each prefilled date shows its source.
+Unclear printed values stay blank for review.
 
 The administrator review requires the Property and Mail companions. The ledger
 and its CLI also work on installations without the Home Assistant frontend.
