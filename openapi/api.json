@@ -461,6 +461,148 @@
         ],
         "type": "string"
       },
+      "DateHint_for_NaiveDate": {
+        "description": "Keep a missing field distinct from conflicting or unreadable printed evidence.",
+        "oneOf": [
+          {
+            "properties": {
+              "source": {
+                "enum": [
+                  "missing"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "source"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "source": {
+                "enum": [
+                  "unclear"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "source"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "source": {
+                "enum": [
+                  "scan"
+                ],
+                "type": "string"
+              },
+              "value": {
+                "format": "date",
+                "type": "string"
+              }
+            },
+            "required": [
+              "source",
+              "value"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "source": {
+                "enum": [
+                  "recorded"
+                ],
+                "type": "string"
+              },
+              "value": {
+                "format": "date",
+                "type": "string"
+              }
+            },
+            "required": [
+              "source",
+              "value"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "DateHint_for_NaiveDateTime": {
+        "description": "Keep a missing field distinct from conflicting or unreadable printed evidence.",
+        "oneOf": [
+          {
+            "properties": {
+              "source": {
+                "enum": [
+                  "missing"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "source"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "source": {
+                "enum": [
+                  "unclear"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "source"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "source": {
+                "enum": [
+                  "scan"
+                ],
+                "type": "string"
+              },
+              "value": {
+                "format": "partial-date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "source",
+              "value"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "source": {
+                "enum": [
+                  "recorded"
+                ],
+                "type": "string"
+              },
+              "value": {
+                "format": "partial-date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "source",
+              "value"
+            ],
+            "type": "object"
+          }
+        ]
+      },
       "Error": {
         "description": "Error information from a response.",
         "properties": {
@@ -827,6 +969,9 @@
                 "minItems": 2,
                 "type": "array"
               },
+              "dates": {
+                "$ref": "#/components/schemas/ReviewDates"
+              },
               "fiscal_year": {
                 "format": "uint16",
                 "minimum": 0,
@@ -850,6 +995,7 @@
             },
             "required": [
               "amounts",
+              "dates",
               "fiscal_year",
               "ocr_sha256",
               "parcel",
@@ -1555,6 +1701,35 @@
           }
         ]
       },
+      "ReviewDates": {
+        "properties": {
+          "cutoff": {
+            "items": {
+              "$ref": "#/components/schemas/DateHint_for_NaiveDateTime"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "due": {
+            "items": {
+              "$ref": "#/components/schemas/DateHint_for_NaiveDate"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "notice": {
+            "$ref": "#/components/schemas/DateHint_for_NaiveDate"
+          }
+        },
+        "required": [
+          "cutoff",
+          "due",
+          "notice"
+        ],
+        "type": "object"
+      },
       "SourceKind": {
         "enum": [
           "county",
@@ -1655,7 +1830,7 @@
   "info": {
     "description": "Evidence-backed property tax ledger. Bearer authentication or trusted HA ingress. Imports require exact preview hash, If-Match revision and an idempotency key. No payment submission or mark-paid API.",
     "title": "Property API",
-    "version": "0.1.14"
+    "version": "0.1.15"
   },
   "openapi": "3.0.3",
   "paths": {

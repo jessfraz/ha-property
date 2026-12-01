@@ -30,8 +30,16 @@ function field(label, name, type, value = '') {
     input.pattern = '[0-9]+[.][0-9]{2}';
     input.placeholder = '0.00';
   }
+  if (type === 'datetime-local') input.step = '1';
   wrapper.append(input);
   return wrapper;
+}
+
+function dateField(label, name, type, hint) {
+  const control = field(label, name, type, hint.value ?? '');
+  const caption = { recorded: 'From the matching bill in Property', scan: 'From this scan', unclear: 'Check the original. The printed value is unclear.' }[hint.source];
+  if (caption) control.append(el('small', caption));
+  return control;
 }
 
 class PropertyMailReview extends HTMLElement {
@@ -146,17 +154,18 @@ class PropertyMailReview extends HTMLElement {
   #form(scan, review, verifySource, signal) {
     const heading = el('h2', 'Printed bill details');
     const identity = el('p', `Parcel ${review.parcel} · ${review.fiscal_year}–${review.fiscal_year + 1} · Sequence ${review.sequence}`, 'meta');
-    const form = el('form'); form.append(heading, identity, el('p', 'Check each value against the original bill. Enter cutoff times in Los Angeles time.'), field('Notice date', 'notice_date', 'date'));
+    const form = el('form'); form.append(heading, identity, el('p', 'Check each value against the original bill. Enter cutoff times in Los Angeles time.'), dateField('Notice date', 'notice_date', 'date', review.dates.notice));
     for (const [i, amount] of review.amounts.entries()) {
       const group = el('fieldset'); const n = i + 1;
-      group.append(el('legend', `Installment ${n}`), field('Amount ($)', `amount${n}`, 'text', amount === null ? '' : (amount / 100).toFixed(2)), field('Due date', `due${n}`, 'date'), field('Delinquent after', `cutoff${n}`, 'datetime-local'));
+      group.append(el('legend', `Installment ${n}`), field('Amount ($)', `amount${n}`, 'text', amount === null ? '' : (amount / 100).toFixed(2)), dateField('Due date', `due${n}`, 'date', review.dates.due[i]), dateField('Delinquent after', `cutoff${n}`, 'datetime-local', review.dates.cutoff[i]));
       form.append(group);
     }
     const next = el('button', 'Preview notice'); next.type = 'submit'; form.append(next);
     form.addEventListener('submit', async event => {
       event.preventDefault(); if (next.disabled) return;
       const inputs = new FormData(form);
-      const confirmed = { notice_date: inputs.get('notice_date'), installments: [1, 2].map(n => ({ amount: inputs.get(`amount${n}`), due_date: inputs.get(`due${n}`), delinquent_at: `${inputs.get(`cutoff${n}`)}:00` })) };
+      const cutoff = n => { const value = inputs.get(`cutoff${n}`); return value.length === 16 ? value + ':00' : value; };
+      const confirmed = { notice_date: inputs.get('notice_date'), installments: [1, 2].map(n => ({ amount: inputs.get(`amount${n}`), due_date: inputs.get(`due${n}`), delinquent_at: cutoff(n) })) };
       next.disabled = true; form.inert = true; this.#status.textContent = 'Checking the ledger…';
       try {
         await verifySource();

@@ -18,10 +18,17 @@ SUPPLEMENTAL SECURED PROPERTY TAX BILL
 SUPPLEMENTAL SECURED PROPERTY TAX FOR FISCAL YEAR JULY 1, 2026 TO JUNE 30, 2027
 ASSESSOR'S ID. NO. YR SEQ
 0000 000 001 26 010 11
+BILL DATE: 07/03/2026
 1ST INSTALLMENT DUE
 $123.45
+PAYMENT DUE
+12/10/2026
+1ST INSTALLMENT DELINQUENT AFTER: 12/10/2026 5:00 PM
 2ND INSTALLMENT DUE
-$123.46"""
+$123.46
+PAYMENT DUE
+04/12/2027
+2ND INSTALLMENT DELINQUENT AFTER: 04/12/2027 5:00 PM"""
 
 
 @pytest.fixture
@@ -106,14 +113,16 @@ async def test_review_through_original_scan_preview_apply_and_replay(
     for repeated in [False, True]:
         if repeated:
             await page.reload()
-        await page.get_by_label("Notice date").fill("2026-07-03")
+        await expect(page.get_by_label("Notice date")).to_have_value("2026-07-03")
         for i, (date, amount) in enumerate(
             [("2026-12-10", "123.45"), ("2027-04-12", "123.46")], 1
         ):
             group = page.get_by_role("group", name=f"Installment {i}")
             await expect(group.get_by_label("Amount ($)")).to_have_value(amount)
-            await group.get_by_label("Due date").fill(date)
-            await group.get_by_label("Delinquent after").fill(date + "T17:00")
+            await expect(group.get_by_label("Due date")).to_have_value(date)
+            await expect(group.get_by_label("Delinquent after")).to_have_value(
+                date + "T17:00"
+            )
         await page.get_by_role("button", name="Preview notice").click()
         if repeated:
             await expect(

@@ -206,7 +206,7 @@ async fn inquiry_preserves_valid_penalties_costs_and_partial_payment_balances() 
 async fn mail_review_is_parcel_bound_and_preserves_existing_payment_allocations() {
     use chrono_tz::America::Los_Angeles;
     use property::county::los_angeles::mail_notice::{
-        MailReview, MailReviewRequest, MailScan, PrintedInstallment, PrintedTerms,
+        DateHint, MailReview, MailReviewRequest, MailScan, PrintedInstallment, PrintedTerms,
     };
     const OCR: &str = "LOS ANGELES COUNTY\nSUPPLEMENTAL\nSECURED PROPERTY TAX BILL\nSUPPLEMENTAL SECURED PROPERTY TAX FOR FISCAL YEAR JULY 1, 2026 TO JUNE 30, 2027\nASSESSOR'S ID. NO. YR SEQ\n0000 000 001 26 010 01\n1ST INSTALLMENT DUE\n$54.32\n2ND INSTALLMENT DUE\n$54.31";
     let (_dir, store, syncs, server) = setup().await;
@@ -282,6 +282,22 @@ async fn mail_review_is_parcel_bound_and_preserves_existing_payment_allocations(
         review(request(OCR, None)).await,
         MailReview::NeedsReview(bill) if bill.amounts == [Some(5432), Some(5431)]
     ));
+    let ambiguously_dated = format!(
+        "{OCR}\nFIRST INSTALLMENT TAXES DUE\nSECOND INSTALLMENT TAXES DUE\n12/10/26\n04/12/27\n1ST INSTALLMENT DUE DATE: 12/20/26"
+    );
+    let MailReview::NeedsReview(hints) = review(request(&ambiguously_dated, None)).await else {
+        panic!("the selected recorded bill should be reviewable");
+    };
+    assert!(matches!(hints.dates.notice, DateHint::Recorded(_)));
+    assert!(matches!(hints.dates.due[0], DateHint::Unclear));
+    assert!(matches!(hints.dates.due[1], DateHint::Scan(d) if d.to_string() == "2027-04-12"));
+    assert!(matches!(hints.dates.cutoff[0], DateHint::Recorded(_)));
+    let new_bill = OCR.replace("26 010", "26 012");
+    let MailReview::NeedsReview(hints) = review(request(&new_bill, None)).await else {
+        panic!("new supplemental bill should be reviewable");
+    };
+    assert!(matches!(hints.dates.notice, DateHint::Missing));
+    assert!(matches!(hints.dates.cutoff[0], DateHint::Missing));
     let mut stale = request(OCR, Some(confirmed()));
     stale.scan.pages[0].push_str("\nReplacement scan");
     assert!(matches!(review(stale).await, MailReview::SourceChanged));
