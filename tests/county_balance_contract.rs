@@ -199,3 +199,122 @@ async fn inquiry_preserves_valid_penalties_costs_and_partial_payment_balances() 
     syncs.close().await.unwrap();
     store.close().await.unwrap();
 }
+
+// A scan can complete an already allocated bill. Preserve that version even
+// when the scanner supplies another source ID, and never create a second debt.
+#[tokio::test]
+async fn mail_review_is_parcel_bound_and_preserves_existing_payment_allocations() {
+    use chrono_tz::America::Los_Angeles;
+    use property::county::los_angeles::mail_notice::{
+        MailReview, MailReviewRequest, MailScan, PrintedInstallment, PrintedTerms,
+    };
+    const OCR: &str = "LOS ANGELES COUNTY\nSUPPLEMENTAL\nSECURED PROPERTY TAX BILL\nSUPPLEMENTAL SECURED PROPERTY TAX FOR FISCAL YEAR JULY 1, 2026 TO JUNE 30, 2027\nASSESSOR'S ID. NO. YR SEQ\n0000 000 001 26 010 01\n1ST INSTALLMENT DUE\n$54.32\n2ND INSTALLMENT DUE\n$54.31";
+    let (_dir, store, syncs, server) = setup().await;
+    let api = format!(
+        "http://{}/v1/imports/mail-notice-review",
+        server.local_addr()
+    );
+    let client = reqwest::Client::new();
+    let before = store.snapshot().await.unwrap();
+    let existing = before
+        .observations
+        .iter()
+        .find_map(|item| match &item.observation {
+            ObservationData::Notice(n) if n.identity.sequence == "010" => Some(n),
+            _ => None,
+        })
+        .unwrap();
+    let confirmed = || PrintedTerms {
+        notice_date: "2025-08-21".parse().unwrap(),
+        installments: existing
+            .installments
+            .iter()
+            .map(|i| PrintedInstallment {
+                amount: format!("{}.{:02}", i.amount_cents / 100, i.amount_cents % 100),
+                due_date: i.due_date,
+                delinquent_at: i.delinquent_at.with_timezone(&Los_Angeles).naive_local(),
+            })
+            .collect::<Vec<_>>()
+            .try_into()
+            .ok()
+            .unwrap(),
+    };
+    let request = |text: &str, confirmed| MailReviewRequest {
+        scan: MailScan {
+            instance_id: uuid::Uuid::nil(),
+            item_id: "fixture-scan".into(),
+            pages: vec![text.into()],
+        },
+        confirmed,
+    };
+    let review = async |r: MailReviewRequest| {
+        client
+            .post(&api)
+            .bearer_auth(OWNER)
+            .json(&r)
+            .send()
+            .await
+            .unwrap()
+            .error_for_status()
+            .unwrap()
+            .json::<MailReview>()
+            .await
+            .unwrap()
+    };
+    assert!(matches!(
+        review(request("other mail", None)).await,
+        MailReview::Unrecognized
+    ));
+    assert!(matches!(
+        review(request(&format!("{OCR}\n0000 000 002 26 010 11"), None)).await,
+        MailReview::Unrecognized
+    ));
+    assert!(matches!(
+        review(request(&OCR.replace("001 26", "002 26"), None)).await,
+        MailReview::ParcelMismatch
+    ));
+    assert!(matches!(
+        review(request(OCR, None)).await,
+        MailReview::NeedsReview(bill) if bill.amounts == [Some(5432), Some(5431)]
+    ));
+    let mut conflict = confirmed();
+    conflict.installments[1].amount = "0.01".into();
+    assert!(matches!(
+        review(request(OCR, Some(conflict))).await,
+        MailReview::Conflict
+    ));
+    assert!(
+        matches!(review(request(OCR,Some(confirmed()))).await, MailReview::AlreadyRecorded { notice } if &notice == existing)
+    );
+    assert_eq!(store.snapshot().await.unwrap(), before);
+    let next = OCR.replace("26 010", "26 012");
+    let MailReview::Ready { preview } = review(request(&next, Some(confirmed()))).await else {
+        panic!("expected a reviewable new bill")
+    };
+    assert_eq!(preview.added, 1);
+    let receipt = store
+        .apply(ApplyRequest {
+            if_match: preview.revision,
+            preview: *preview,
+            idempotency_key: "mail-scan-reviewed".into(),
+        })
+        .await
+        .unwrap();
+    assert_eq!(receipt.added, 1);
+    let after = store.snapshot().await.unwrap();
+    assert_eq!(after.coverage, before.coverage);
+    assert!(
+        before
+            .observations
+            .iter()
+            .all(|o| after.observations.contains(o))
+    );
+    assert!(matches!(
+        review(request(&next, Some(confirmed()))).await,
+        MailReview::AlreadyRecorded { .. }
+    ));
+    assert_eq!(store.snapshot().await.unwrap(), after);
+    server.close().await.unwrap();
+    syncs.close().await.unwrap();
+    store.close().await.unwrap();
+}

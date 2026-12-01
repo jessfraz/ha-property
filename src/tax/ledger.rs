@@ -533,6 +533,24 @@ fn valid_text(value: &str, max: usize) -> bool {
     !value.trim().is_empty() && value.len() <= max && !value.chars().any(char::is_control)
 }
 
+pub(crate) fn valid_mail_path(path: &str) -> bool {
+    let Some((instance, item)) = path
+        .strip_prefix("/property-mail-review/")
+        .and_then(|rest| rest.split_once('/'))
+    else {
+        return false;
+    };
+    uuid::Uuid::try_parse(instance).is_ok_and(|id| id.hyphenated().to_string() == instance)
+        && valid_mail_item(item)
+}
+
+pub(crate) fn valid_mail_item(item: &str) -> bool {
+    (1..=200).contains(&item.len())
+        && item
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+}
+
 fn validate_evidence(evidence: &Evidence) -> Result<(), TaxError> {
     if !valid_text(&evidence.document, 500) {
         return Err(TaxError::Invalid(
@@ -540,6 +558,9 @@ fn validate_evidence(evidence: &Evidence) -> Result<(), TaxError> {
         ));
     }
     if let Some(url) = &evidence.url {
+        if evidence.source == SourceKind::OwnerDocument && valid_mail_path(url) {
+            return Ok(());
+        }
         let parsed = url::Url::parse(url)
             .map_err(|_| TaxError::Invalid("evidence URL must use HTTP(S) without credentials"))?;
         if url.len() > 2000

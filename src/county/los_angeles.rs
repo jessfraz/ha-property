@@ -11,6 +11,7 @@ use crate::{
 
 pub mod assessment;
 pub mod balance;
+pub mod mail_notice;
 pub mod tax_collector;
 
 /// Each ordinary county flow is independent. A CAPTCHA or changed dashboard
