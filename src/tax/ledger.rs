@@ -534,14 +534,36 @@ fn valid_text(value: &str, max: usize) -> bool {
 }
 
 pub(crate) fn valid_mail_path(path: &str) -> bool {
-    let Some((instance, item)) = path
-        .strip_prefix("/property-mail-review/")
-        .and_then(|rest| rest.split_once('/'))
+    let mut parts = path.split('/');
+    let (
+        Some(""),
+        Some("property-mail-review"),
+        Some(instance),
+        Some(item),
+        Some(revision),
+        Some(digest),
+        None,
+    ) = (
+        parts.next(),
+        parts.next(),
+        parts.next(),
+        parts.next(),
+        parts.next(),
+        parts.next(),
+        parts.next(),
+    )
     else {
         return false;
     };
     uuid::Uuid::try_parse(instance).is_ok_and(|id| id.hyphenated().to_string() == instance)
         && valid_mail_item(item)
+        && revision
+            .parse::<i64>()
+            .is_ok_and(|r| r > 0 && r.to_string() == revision)
+        && digest.len() == 64
+        && digest
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
 pub(crate) fn valid_mail_item(item: &str) -> bool {

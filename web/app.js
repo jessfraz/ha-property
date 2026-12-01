@@ -471,7 +471,11 @@ function evidenceItem(evidence, kind = '') {
   item.append(node('strong', evidence.document), node('p', `${label(evidence.source)} · observed ${date(evidence.observed_at, true)}`), node('p', `Effective ${date(evidence.effective_at, true)}`, 'muted'));
   if (evidence.url) {
     try {
-      const isMail = evidence.source === 'owner_document' && /^\/property-mail-review\/[a-f0-9-]{36}\/[A-Za-z0-9_-]{1,200}$/.test(evidence.url);
+      const isMail = evidence.source === 'owner_document' && /^\/property-mail-review\/[a-f0-9-]{36}\/[A-Za-z0-9_-]{1,200}\/[1-9][0-9]*\/[a-f0-9]{64}$/.test(evidence.url);
+      if (isMail && !location.pathname.startsWith('/api/hassio_ingress/')) {
+        item.append(node('p', 'Open this evidence from the Property app in Home Assistant to view the original Mail scan.', 'muted'));
+        return item;
+      }
       const destination = isMail ? new URL(evidence.url, location.origin) : new URL(evidence.url);
       if (['https:', 'http:'].includes(destination.protocol) && !destination.username && !destination.password) {
         const link = node('a', isMail ? 'View original Mail scan ↗' : 'Open evidence source ↗');

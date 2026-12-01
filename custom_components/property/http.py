@@ -1,9 +1,13 @@
 """Bounded authenticated bridge to one configured Property service."""
 
+import json
 import re
+from collections.abc import Awaitable, Callable
+from importlib import import_module
 from urllib.parse import urlencode
 
 from aiohttp import ClientError, web
+from homeassistant.auth.models import User
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.http import HomeAssistantView
@@ -40,6 +44,55 @@ def loaded_coordinator(hass: HomeAssistant) -> PropertyCoordinator | None:
         if entry.state is ConfigEntryState.LOADED:
             return entry.runtime_data
     return None
+
+
+async def canonical_mail_review(hass: HomeAssistant, user: User, body: bytes) -> bytes:
+    """Resolve the selected document with Mail's revision-checked reader."""
+    try:
+        data = json.loads(body)
+    except (ValueError, RecursionError) as err:
+        raise web.HTTPBadRequest(reason="Invalid Mail review request") from err
+    if not isinstance(data, dict) or set(data) != {"scan", "confirmed"}:
+        raise web.HTTPBadRequest(reason="A Mail reference and review are required")
+    scan = data["scan"]
+    if (
+        not isinstance(scan, dict)
+        or set(scan) != {"instance_id", "item_id", "revision", "expected_ocr_sha256"}
+        or not isinstance(scan["instance_id"], str)
+        or not isinstance(scan["item_id"], str)
+        or type(scan["revision"]) is not int
+        or scan["revision"] < 1
+        or (
+            scan["expected_ocr_sha256"] is not None
+            and (
+                not isinstance(scan["expected_ocr_sha256"], str)
+                or not re.fullmatch(r"[0-9a-f]{64}", scan["expected_ocr_sha256"])
+            )
+        )
+    ):
+        raise web.HTTPBadRequest(reason="Invalid Mail scan reference")
+    if "ha_mail" not in hass.config.components:
+        raise web.HTTPServiceUnavailable(reason="Mail integration unavailable")
+    # Optional companion contract, loaded only when Mail is installed.
+    module = import_module("custom_components.ha_mail.http")
+    reader: (
+        Callable[[HomeAssistant, User, str, str, int], Awaitable[tuple[str, ...]]]
+        | None
+    ) = getattr(module, "async_read_scan", None)
+    if reader is None:
+        raise web.HTTPServiceUnavailable(
+            reason="Update the Mail integration to review scans"
+        )
+    pages = await reader(
+        hass, user, scan["instance_id"], scan["item_id"], scan["revision"]
+    )
+    byte_count = sum(len(page.encode()) for page in pages)
+    if len(pages) > 256 or byte_count > 1024 * 1024:
+        raise web.HTTPRequestEntityTooLarge(
+            max_size=1024 * 1024, actual_size=byte_count
+        )
+    scan["pages"] = pages
+    return json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode()
 
 
 class PropertyView(HomeAssistantView):
@@ -82,7 +135,10 @@ class PropertyView(HomeAssistantView):
                 raise web.HTTPRequestEntityTooLarge(
                     max_size=MAX_REQUEST_BYTES, actual_size=len(payload)
                 )
-        # Reading the request body is an IO boundary too.
+        body = bytes(payload)
+        if path == "imports/mail-notice-review":
+            body = await canonical_mail_review(self._hass, user, body)
+        # Reading the request body or resolving a Mail scan can outlive either entry.
         if loaded_coordinator(self._hass) is not coordinator:
             raise web.HTTPServiceUnavailable
         if not user.is_active or not user.is_admin:
@@ -99,7 +155,7 @@ class PropertyView(HomeAssistantView):
             response = await coordinator.client.request(
                 request.method,
                 backend_path,
-                body=bytes(payload) or None,
+                body=body or None,
                 headers=headers,
                 admin=True,
             )

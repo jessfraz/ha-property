@@ -239,10 +239,15 @@ async fn mail_review_is_parcel_bound_and_preserves_existing_payment_allocations(
             .ok()
             .unwrap(),
     };
-    let request = |text: &str, confirmed| MailReviewRequest {
+    let request = |text: &str, confirmed: Option<PrintedTerms>| MailReviewRequest {
         scan: MailScan {
             instance_id: uuid::Uuid::nil(),
             item_id: "fixture-scan".into(),
+            revision: 7,
+            expected_ocr_sha256: confirmed.as_ref().map(|_| {
+                use sha2::{Digest, Sha256};
+                hex::encode(Sha256::digest(serde_json::to_vec(&[text]).unwrap()))
+            }),
             pages: vec![text.into()],
         },
         confirmed,
@@ -277,6 +282,38 @@ async fn mail_review_is_parcel_bound_and_preserves_existing_payment_allocations(
         review(request(OCR, None)).await,
         MailReview::NeedsReview(bill) if bill.amounts == [Some(5432), Some(5431)]
     ));
+    let mut stale = request(OCR, Some(confirmed()));
+    stale.scan.pages[0].push_str("\nReplacement scan");
+    assert!(matches!(review(stale).await, MailReview::SourceChanged));
+    let mut receipt_only = before.clone();
+    receipt_only.observations.retain(|o| !matches!(&o.observation, ObservationData::Notice(n) if n.identity == existing.identity));
+    // The fixture has a shared payment. Give the supplemental allocation an
+    // explicit county version so a new default identity would lose its credit.
+    let mut bound = existing.identity.clone();
+    bound.source_version = "county-credit-version".into();
+    let mut linked = false;
+    for o in &mut receipt_only.observations {
+        if let ObservationData::Payment(payment) = &mut o.observation {
+            for allocation in &mut payment.allocations {
+                if allocation.bill == existing.identity {
+                    allocation.bill = bound.clone();
+                    linked = true;
+                }
+            }
+        }
+    }
+    assert!(linked);
+    let MailReview::Ready { preview } = property::county::los_angeles::mail_notice::review(
+        &receipt_only,
+        request(OCR, Some(confirmed())),
+        chrono::Utc::now(),
+    )
+    .unwrap() else {
+        panic!("expected a notice for the existing obligation");
+    };
+    assert!(
+        matches!(&preview.input.observations[0].observation,ObservationData::Notice(n) if n.identity == bound)
+    );
     let mut conflict = confirmed();
     conflict.installments[1].amount = "0.01".into();
     assert!(matches!(
@@ -284,7 +321,7 @@ async fn mail_review_is_parcel_bound_and_preserves_existing_payment_allocations(
         MailReview::Conflict
     ));
     assert!(
-        matches!(review(request(OCR,Some(confirmed()))).await, MailReview::AlreadyRecorded { notice } if &notice == existing)
+        matches!(review(request(OCR,Some(confirmed()))).await, MailReview::AlreadyRecorded { notice, .. } if &notice == existing)
     );
     assert_eq!(store.snapshot().await.unwrap(), before);
     let next = OCR.replace("26 010", "26 012");

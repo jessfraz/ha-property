@@ -803,6 +803,20 @@
           },
           {
             "properties": {
+              "state": {
+                "enum": [
+                  "source_changed"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "state"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
               "amounts": {
                 "items": {
                   "format": "int64",
@@ -817,6 +831,9 @@
                 "format": "uint16",
                 "minimum": 0,
                 "type": "integer"
+              },
+              "ocr_sha256": {
+                "type": "string"
               },
               "parcel": {
                 "type": "string"
@@ -834,6 +851,7 @@
             "required": [
               "amounts",
               "fiscal_year",
+              "ocr_sha256",
               "parcel",
               "sequence",
               "state"
@@ -845,6 +863,10 @@
               "notice": {
                 "$ref": "#/components/schemas/Notice"
               },
+              "notice_date": {
+                "format": "date",
+                "type": "string"
+              },
               "state": {
                 "enum": [
                   "already_recorded"
@@ -854,6 +876,7 @@
             },
             "required": [
               "notice",
+              "notice_date",
               "state"
             ],
             "type": "object"
@@ -915,6 +938,10 @@
       "MailScan": {
         "additionalProperties": false,
         "properties": {
+          "expected_ocr_sha256": {
+            "nullable": true,
+            "type": "string"
+          },
           "instance_id": {
             "format": "uuid",
             "type": "string"
@@ -927,12 +954,17 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "revision": {
+            "format": "int64",
+            "type": "integer"
           }
         },
         "required": [
           "instance_id",
           "item_id",
-          "pages"
+          "pages",
+          "revision"
         ],
         "type": "object"
       },
