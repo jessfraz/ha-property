@@ -283,15 +283,21 @@ async fn mail_review_is_parcel_bound_and_preserves_existing_payment_allocations(
         MailReview::NeedsReview(bill) if bill.amounts == [Some(5432), Some(5431)]
     ));
     let ambiguously_dated = format!(
-        "{OCR}\nFIRST INSTALLMENT TAXES DUE\nSECOND INSTALLMENT TAXES DUE\n12/10/26\n04/12/27\n1ST INSTALLMENT DUE DATE: 12/20/26"
+        "{OCR}\nFIRST INSTALLMENT TAXES DUE\nSECOND INSTALLMENT TAXES DUE\n12/10/26\n04/12/27\n1ST INSTALLMENT DUE DATE 12/20/26"
     );
     let MailReview::NeedsReview(hints) = review(request(&ambiguously_dated, None)).await else {
         panic!("the selected recorded bill should be reviewable");
     };
-    assert!(matches!(hints.dates.notice, DateHint::Recorded(_)));
+    assert!(matches!(hints.dates.notice, DateHint::Missing));
     assert!(matches!(hints.dates.due[0], DateHint::Unclear));
     assert!(matches!(hints.dates.due[1], DateHint::Scan(d) if d.to_string() == "2027-04-12"));
     assert!(matches!(hints.dates.cutoff[0], DateHint::Recorded(_)));
+    let county_print =
+        format!("{OCR}\nPRINT NO.:\nEXAMPLE AUTH. NO.: EXAMPLE\nMAILED BY: 08-21-26");
+    assert!(
+        matches!(review(request(&county_print, None)).await, MailReview::NeedsReview(bill)
+        if matches!(bill.dates.notice, DateHint::Scan(d) if d.to_string() == "2026-08-21"))
+    );
     let new_bill = OCR.replace("26 010", "26 012");
     let MailReview::NeedsReview(hints) = review(request(&new_bill, None)).await else {
         panic!("new supplemental bill should be reviewable");

@@ -21,9 +21,10 @@ function button(label, action, secondary = false) {
   return control;
 }
 
-function field(label, name, type, value = '') {
-  const wrapper = el('label', label);
-  const input = el('input');
+function field(label, name, type, value = '', source = '') {
+  const wrapper = el('label');
+  const title = el('span', label); title.id = name + '-title';
+  const input = el('input'); input.setAttribute('aria-labelledby', title.id);
   Object.assign(input, { type, name, value, required: true });
   if (type === 'text') {
     input.inputMode = 'decimal';
@@ -31,15 +32,17 @@ function field(label, name, type, value = '') {
     input.placeholder = '0.00';
   }
   if (type === 'datetime-local') input.step = '1';
-  wrapper.append(input);
+  wrapper.append(title, input);
+  if (source) {
+    const note = el('small', source); note.id = name + '-source';
+    input.setAttribute('aria-describedby', note.id); wrapper.append(note);
+  }
   return wrapper;
 }
 
 function dateField(label, name, type, hint) {
-  const control = field(label, name, type, hint.value ?? '');
   const caption = { recorded: 'From the matching bill in Property', scan: 'From this scan', unclear: 'Check the original. The printed value is unclear.' }[hint.source];
-  if (caption) control.append(el('small', caption));
-  return control;
+  return field(label, name, type, hint.value ?? '', caption);
 }
 
 class PropertyMailReview extends HTMLElement {
@@ -157,7 +160,7 @@ class PropertyMailReview extends HTMLElement {
     const form = el('form'); form.append(heading, identity, el('p', 'Check each value against the original bill. Enter cutoff times in Los Angeles time.'), dateField('Notice date', 'notice_date', 'date', review.dates.notice));
     for (const [i, amount] of review.amounts.entries()) {
       const group = el('fieldset'); const n = i + 1;
-      group.append(el('legend', `Installment ${n}`), field('Amount ($)', `amount${n}`, 'text', amount === null ? '' : (amount / 100).toFixed(2)), dateField('Due date', `due${n}`, 'date', review.dates.due[i]), dateField('Delinquent after', `cutoff${n}`, 'datetime-local', review.dates.cutoff[i]));
+      group.append(el('legend', `Installment ${n}`), field('Amount ($)', `amount${n}`, 'text', amount === null ? '' : (amount / 100).toFixed(2), amount === null ? '' : 'From this scan'), dateField('Due date', `due${n}`, 'date', review.dates.due[i]), dateField('Delinquent after', `cutoff${n}`, 'datetime-local', review.dates.cutoff[i]));
       form.append(group);
     }
     const next = el('button', 'Preview notice'); next.type = 'submit'; form.append(next);

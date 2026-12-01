@@ -13,8 +13,8 @@ button { min-height: 44px; padding: .55rem 1rem; border: 1px solid transparent; 
 button.secondary { background: transparent; color: var(--primary-text-color, CanvasText); border-color: var(--divider-color, GrayText); }
 button:disabled { opacity: .6; cursor: wait; } button:focus-visible, input:focus-visible, summary:focus-visible, a:focus-visible { outline: 3px solid var(--primary-color, Highlight); outline-offset: 3px; }
 .meta, article p { color: var(--secondary-text-color, GrayText); margin-block: .3rem .85rem; }
-fieldset { border: 0; border-block-start: 1px solid var(--divider-color, GrayText); padding: 1rem 0; margin: 1.1rem 0 .4rem; display: grid; grid-template-columns: minmax(6rem, .7fr) minmax(8rem, 1fr) minmax(13rem, 1.5fr); gap: .8rem; }
-legend { padding-inline-end: .7rem; } label { display: grid; gap: .35rem; font-size: .95rem; font-weight: 550; }
+fieldset { border: 0; border-block-start: 1px solid var(--divider-color, GrayText); padding: 1rem 0; margin: 1.1rem 0 .4rem; display: grid; align-items: start; grid-template-columns: minmax(6rem, .7fr) minmax(8rem, 1fr) minmax(13rem, 1.5fr); gap: .8rem; }
+legend { padding: 0 .7rem 0 0; } label { display: grid; gap: .35rem; font-size: .95rem; font-weight: 550; }
 input { width: 100%; min-width: 0; max-width: 23rem; min-height: 44px; background: var(--card-background-color, Canvas); color: inherit; font: inherit; border: 1px solid var(--divider-color, GrayText); padding: .5rem; border-radius: .45rem; }
 summary { cursor: pointer; min-height: 44px; padding: .75rem .4rem; border-block-start: 1px solid var(--divider-color, GrayText); } pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: .88rem; } details { margin-block-start: .5rem; }
 article { background: var(--secondary-background-color, #eceef0); margin: .8rem 0; } article strong { font-size: 1.35rem; }
@@ -25,4 +25,4 @@ button + button { margin-inline-start: .5rem; } a { color: var(--primary-color, 
 iframe { width: 100%; height: min(60vh, 45rem); margin-block-start: 1rem; border: 1px solid var(--divider-color, GrayText); border-radius: .5rem; }
 @media (min-width: 65rem) { :host([show-source]) main { max-width: 86rem; display: grid; grid-template-columns: 1fr 1fr; gap: 0 1rem; align-items: start; } :host([show-source]) h1, :host([show-source]) [role=status] { grid-column: 1/-1; } :host([show-source]) fieldset { grid-template-columns: 1fr; } }
 
-label small { color: var(--secondary-text-color, GrayText); font-weight: normal; }
+label small { font-size: .8125rem; color: var(--secondary-text-color, GrayText); font-weight: normal; }
