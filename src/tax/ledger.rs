@@ -288,7 +288,8 @@ pub struct Allocation {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Payment {
-    /// Stable across lifecycle events. Different observations retain the history.
+    /// Receipt references are stable across lifecycle events. County history
+    /// rows instead have snapshot-scoped references and explicit membership.
     pub reference: String,
     pub status: PaymentStatus,
     pub amount_cents: i64,
@@ -387,6 +388,93 @@ pub enum CoverageReason {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PaymentHistorySource {
+    LosAngeles,
+}
+
+impl PaymentHistorySource {
+    /// Recognize only the collector's immutable envelopes, including releases
+    /// that mistook the county's batch-local row number for a receipt reference.
+    pub(crate) fn publication(&self, observation: &Observation) -> Option<NaiveDate> {
+        let ObservationData::Payment(payment) = &observation.observation else {
+            return None;
+        };
+        let hash = observation
+            .id
+            .strip_prefix("la-history:")
+            .or_else(|| observation.id.strip_prefix("la-history-v2:"))?;
+        let legacy_reference = payment
+            .reference
+            .strip_prefix("la-payment:")
+            .is_some_and(|id| {
+                id.parse::<u64>().is_ok_and(|value| value > 0)
+                    && id.bytes().all(|byte| byte.is_ascii_digit())
+            });
+        if observation.binding.jurisdiction != CountyFips::los_angeles()
+            || observation.evidence.source != SourceKind::County
+            || observation.evidence.url.as_deref()
+                != Some("https://ttc.lacounty.gov/property-tax-payment-history/")
+            || hash.len() != 64
+            || !hash
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+            || !(legacy_reference || payment.reference == observation.id)
+        {
+            return None;
+        }
+        let (date, classification) = observation
+            .evidence
+            .document
+            .strip_prefix("LA county payment history; source snapshot ")?
+            .split_once("; ")?;
+        if classification.is_empty() {
+            return None;
+        }
+        NaiveDate::parse_from_str(date, "%Y-%m-%d").ok()
+    }
+}
+
+/// A fully paginated source read, scoped only to an actually returned fiscal
+/// year. Other years and evidence before the collection's history boundary
+/// remain covered by their own previously verified reads.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PaymentHistorySnapshot {
+    pub source: PaymentHistorySource,
+    pub binding: BindingKey,
+    pub fiscal_year: u16,
+    pub effective_from: Option<DateTime<Utc>>,
+    pub published_on: NaiveDate,
+    pub collected_at: DateTime<Utc>,
+    pub observation_ids: Vec<String>,
+}
+
+impl PaymentHistorySnapshot {
+    pub(crate) fn same_scope(&self, other: &Self) -> bool {
+        self.source == other.source
+            && self.binding == other.binding
+            && self.fiscal_year == other.fiscal_year
+            && self.effective_from == other.effective_from
+    }
+
+    pub(crate) fn order(&self) -> (NaiveDate, DateTime<Utc>) {
+        (self.published_on, self.collected_at)
+    }
+
+    pub(crate) fn covers(&self, observation: &Observation) -> bool {
+        self.binding == observation.binding
+            && self
+                .effective_from
+                .is_none_or(|start| observation.evidence.effective_at >= start)
+            && self.source.publication(observation).is_some()
+            && matches!(&observation.observation, ObservationData::Payment(payment)
+                if !payment.allocations.is_empty() && payment.allocations.iter().all(|allocation|
+                    allocation.bill.fiscal_year == self.fiscal_year))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Coverage {
     pub capability: CoverageCapability,
@@ -395,6 +483,8 @@ pub struct Coverage {
     pub detail: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<CoverageReason>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub payment_history: Vec<PaymentHistorySnapshot>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -491,6 +581,30 @@ pub(crate) fn validate_coverage(coverage: &[Coverage]) -> Result<(), TaxError> {
             return Err(TaxError::Invalid(
                 "coverage must be unique and explain its scope",
             ));
+        }
+        if !coverage.payment_history.is_empty()
+            && (coverage.capability != CoverageCapability::Payments
+                || coverage.payment_history.len() > 1000)
+        {
+            return Err(TaxError::Invalid("payment-history scope is invalid"));
+        }
+        for history in &coverage.payment_history {
+            if history.binding.jurisdiction != CountyFips::los_angeles()
+                || !(1900..=2200).contains(&history.fiscal_year)
+                || history.observation_ids.is_empty()
+                || history.observation_ids.len() > 1000
+                || history
+                    .observation_ids
+                    .iter()
+                    .any(|id| !valid_text(id, 200))
+                || history.published_on
+                    > history
+                        .collected_at
+                        .with_timezone(&chrono_tz::America::Los_Angeles)
+                        .date_naive()
+            {
+                return Err(TaxError::Invalid("payment-history snapshot is invalid"));
+            }
         }
     }
     Ok(())
@@ -618,4 +732,36 @@ impl ImportInput {
         }
         validate_coverage(&self.coverage)
     }
+}
+
+pub(crate) fn validate_payment_history(
+    coverage: &[Coverage],
+    property: &PropertyBinding,
+    observations: &BTreeMap<String, Observation>,
+) -> Result<(), TaxError> {
+    for history in coverage.iter().flat_map(|source| &source.payment_history) {
+        if history.binding != property.key {
+            return Err(TaxError::BindingMismatch);
+        }
+        let mut ids = BTreeSet::new();
+        for id in &history.observation_ids {
+            let row = observations
+                .get(id)
+                .ok_or(TaxError::Invalid("payment-history member is missing"))?;
+            if !ids.insert(id)
+                || row.binding != history.binding
+                || history.source.publication(row) != Some(history.published_on)
+                || history
+                    .effective_from
+                    .is_some_and(|start| row.evidence.effective_at < start)
+                || !matches!(&row.observation, ObservationData::Payment(payment)
+                    if payment.allocations.iter().all(|allocation| allocation.bill.fiscal_year == history.fiscal_year))
+            {
+                return Err(TaxError::Invalid(
+                    "payment-history member does not match its scope",
+                ));
+            }
+        }
+    }
+    Ok(())
 }

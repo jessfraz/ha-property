@@ -218,6 +218,51 @@ fn notice_conflicts(history: &[&Observation]) -> bool {
     })
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum HistoryCredit {
+    Current,
+    Superseded,
+    NewerPublication,
+}
+
+fn history_credit(snapshot: &Snapshot, observation: &Observation) -> HistoryCredit {
+    let ObservationData::Payment(payment) = &observation.observation else {
+        return HistoryCredit::Current;
+    };
+    // Returns, receipts and other lifecycle evidence are never discarded by a
+    // refreshed history list. Only positively posted history credit is scoped.
+    if payment.status != PaymentStatus::CountyPosted {
+        return HistoryCredit::Current;
+    }
+    let scopes = snapshot
+        .coverage
+        .iter()
+        .flat_map(|coverage| &coverage.payment_history)
+        .filter(|history| history.covers(observation))
+        .collect::<Vec<_>>();
+    let Some(newest) = scopes.iter().map(|history| history.order()).max() else {
+        return HistoryCredit::Current;
+    };
+    // Released collectors saved publication dates without explicit batch
+    // membership. An older verified read cannot supersede that newer evidence,
+    // nor does one saved row prove the newer batch's complete membership.
+    if scopes.iter().any(|history| {
+        history
+            .source
+            .publication(observation)
+            .is_some_and(|published_on| published_on > newest.0)
+    }) {
+        return HistoryCredit::NewerPublication;
+    }
+    if scopes.iter().any(|history| {
+        history.order() == newest && history.observation_ids.contains(&observation.id)
+    }) {
+        HistoryCredit::Current
+    } else {
+        HistoryCredit::Superseded
+    }
+}
+
 /// Pure projection. No network calls, wall-clock reads, provider guessing or model inference.
 pub fn reconcile(snapshot: &Snapshot, now: DateTime<Utc>) -> Reconciliation {
     let scoped;
@@ -327,7 +372,14 @@ pub fn reconcile(snapshot: &Snapshot, now: DateTime<Utc>) -> Reconciliation {
     let mut selected_payments = Vec::new();
     let mut conflicted_payments = BTreeSet::new();
     for history in payments.values() {
-        let Some(latest) = history
+        let current = history
+            .iter()
+            .copied()
+            .filter(|observation| {
+                history_credit(snapshot, observation) != HistoryCredit::Superseded
+            })
+            .collect::<Vec<_>>();
+        let Some(latest) = current
             .iter()
             .max_by_key(|observation| order(observation))
             .copied()
@@ -337,7 +389,22 @@ pub fn reconcile(snapshot: &Snapshot, now: DateTime<Utc>) -> Reconciliation {
         let ObservationData::Payment(latest_payment) = &latest.observation else {
             continue;
         };
-        let conflicting = history.iter().any(|observation| {
+        let newer_publications = current
+            .iter()
+            .filter(|observation| {
+                history_credit(snapshot, observation) == HistoryCredit::NewerPublication
+            })
+            .map(|observation| observation.id.clone())
+            .collect::<Vec<_>>();
+        if !newer_publications.is_empty() {
+            conflicted_payments.insert(latest_payment.reference.as_str());
+            issues.push(issue(
+                "payment_history_conflict",
+                "Saved county history is newer than the verified source read; refresh the county source before treating affected installments as paid.",
+                newer_publications,
+            ));
+        }
+        let conflicting = current.iter().any(|observation| {
             let ObservationData::Payment(payment) = &observation.observation else {
                 return false;
             };
@@ -750,6 +817,6 @@ pub fn reconcile(snapshot: &Snapshot, now: DateTime<Utc>) -> Reconciliation {
             .iter()
             .filter(|value| matches!(value.observation, ObservationData::Assessment(_)))
             .count(),
-        payment_count: payments.len(),
+        payment_count: selected_payments.len(),
     }
 }

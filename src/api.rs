@@ -456,10 +456,11 @@ async fn projection(context: &Context) -> Result<Reconciliation, HttpError> {
 
 fn v1_coverage(coverage: &mut [Coverage]) {
     // Existing v1 clients reject unknown coverage fields. Project only detached
-    // read responses, after reconciliation has classified the stored reasons.
-    // Import previews retain their exact input, including any submitted reason.
+    // read responses, after reconciliation has used the stored metadata.
+    // Import previews retain their exact input and preview hash.
     for source in coverage {
         source.reason = None;
+        source.payment_history.clear();
     }
 }
 
@@ -829,7 +830,9 @@ mod tests {
         api::v1_sync,
         county::CountySyncPage,
         sync::{SyncRun, SyncStatus},
-        tax::ledger::{Coverage, CoverageReason, ImportInput},
+        tax::ledger::{
+            Coverage, CoverageReason, ImportInput, PaymentHistorySnapshot, PaymentHistorySource,
+        },
     };
 
     #[derive(serde::Deserialize)]
@@ -859,6 +862,21 @@ mod tests {
             .into_iter()
             .map(|source| Coverage {
                 reason: Some(CoverageReason::SourceLimit),
+                payment_history: if source.capability
+                    == crate::tax::ledger::CoverageCapability::Payments
+                {
+                    vec![PaymentHistorySnapshot {
+                        source: PaymentHistorySource::LosAngeles,
+                        binding: input.property.key.clone(),
+                        fiscal_year: 2020,
+                        effective_from: None,
+                        published_on: "2020-11-07".parse().unwrap(),
+                        collected_at: chrono::Utc::now(),
+                        observation_ids: vec!["fictional-sync-row".into()],
+                    }]
+                } else {
+                    Vec::new()
+                },
                 ..source
             })
             .collect::<Vec<_>>();

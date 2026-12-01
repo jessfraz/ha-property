@@ -80,7 +80,7 @@ impl County for LosAngeles {
         let mut coverage = Vec::new();
         match assessments {
             Ok(Ok(read)) => {observations.extend(read.observations); coverage.push(read.coverage);}
-            _ => coverage.push(Coverage { reason: None,capability: CoverageCapability::Assessments,
+            _ => coverage.push(Coverage { reason: None, payment_history: Vec::new(),capability: CoverageCapability::Assessments,
                 status: CoverageStatus::Unavailable, checked_at: request.requested_at,
                 detail: "The county assessment source could not be read and bound to the confirmed parcel. Existing assessments are unchanged.".into()}),
         }
@@ -95,7 +95,7 @@ impl County for LosAngeles {
                     CoverageCapability::Payments,
                     CoverageCapability::Balances,
                 ] {
-                    coverage.push(Coverage { reason: None,capability, status: CoverageStatus::Unavailable, checked_at: request.requested_at,
+                    coverage.push(Coverage { reason: None, payment_history: Vec::new(),capability, status: CoverageStatus::Unavailable, checked_at: request.requested_at,
                         detail: "The ordinary county tax flow did not return verified evidence. Existing notices, balances and payments are unchanged.".into()});
                 }
             }

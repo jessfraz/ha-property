@@ -138,7 +138,9 @@ async def page(socket_enabled: None) -> AsyncIterator[Page]:
     async with async_playwright() as playwright:
         endpoint = os.environ.get("PROPERTY_TEST_CHROME_CDP")
         if endpoint:
-            browser = await playwright.chromium.connect_over_cdp(endpoint)
+            browser = await playwright.chromium.connect_over_cdp(
+                endpoint, no_defaults=True
+            )
             browser_session = await browser.new_browser_cdp_session()
             page = await browser.contexts[0].new_page()
             target_id = None

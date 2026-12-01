@@ -409,6 +409,12 @@
           "detail": {
             "type": "string"
           },
+          "payment_history": {
+            "items": {
+              "$ref": "#/components/schemas/PaymentHistorySnapshot"
+            },
+            "type": "array"
+          },
           "reason": {
             "allOf": [
               {
@@ -971,7 +977,7 @@
             "type": "integer"
           },
           "reference": {
-            "description": "Stable across lifecycle events. Different observations retain the history.",
+            "description": "Receipt references are stable across lifecycle events. County history rows instead have snapshot-scoped references and explicit membership.",
             "type": "string"
           },
           "status": {
@@ -985,6 +991,57 @@
           "status"
         ],
         "type": "object"
+      },
+      "PaymentHistorySnapshot": {
+        "additionalProperties": false,
+        "description": "A fully paginated source read, scoped only to an actually returned fiscal year. Other years and evidence before the collection's history boundary remain covered by their own previously verified reads.",
+        "properties": {
+          "binding": {
+            "$ref": "#/components/schemas/BindingKey"
+          },
+          "collected_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "effective_from": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "fiscal_year": {
+            "format": "uint16",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "observation_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "published_on": {
+            "format": "date",
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/PaymentHistorySource"
+          }
+        },
+        "required": [
+          "binding",
+          "collected_at",
+          "fiscal_year",
+          "observation_ids",
+          "published_on",
+          "source"
+        ],
+        "type": "object"
+      },
+      "PaymentHistorySource": {
+        "enum": [
+          "los_angeles"
+        ],
+        "type": "string"
       },
       "PaymentStatus": {
         "enum": [
@@ -1356,7 +1413,7 @@
   "info": {
     "description": "Evidence-backed property tax ledger. Bearer authentication or trusted HA ingress. Imports require exact preview hash, If-Match revision and an idempotency key. No payment submission or mark-paid API.",
     "title": "Property API",
-    "version": "0.1.10"
+    "version": "0.1.11"
   },
   "openapi": "3.0.3",
   "paths": {

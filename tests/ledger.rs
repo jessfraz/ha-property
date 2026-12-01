@@ -639,6 +639,7 @@ fn one_complete_capability_is_not_complete_county_coverage() {
     let mut input = snapshot(vec![]);
     input.coverage = vec![Coverage {
         reason: None,
+        payment_history: Vec::new(),
         capability: CoverageCapability::Notices,
         status: CoverageStatus::Complete,
         checked_at: now(),
@@ -1082,6 +1083,7 @@ async fn sync_coverage_updates_preserve_evidence_and_conflict_with_stale_preview
     let pending = store.preview(import(vec![])).await.unwrap();
     let coverage = Coverage {
         reason: None,
+        payment_history: Vec::new(),
         capability: CoverageCapability::Balances,
         status: CoverageStatus::Unavailable,
         checked_at: now(),
