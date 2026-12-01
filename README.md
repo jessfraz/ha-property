@@ -44,6 +44,19 @@ Structured JSON import remains available for missing notices and other evidence.
 `tests/fixtures/import.example.json` is fictional. Previewing is read-only;
 applying requires the exact preview, revision and idempotency key.
 
+## Review a scanned notice
+
+Open a completed scan in Mail and choose **Review in Property**. The private
+Home Assistant review opens the original PDF, checks the printed Los Angeles
+County parcel, fiscal year and supplemental sequence, and shows any readable
+coupon amounts. Check both amounts, due dates and local delinquency cutoffs
+against the paper before previewing. A matching existing notice is read-only.
+Conflicting terms stay unresolved. Adding a new notice uses the ledger's normal
+revision-checked import and leaves payment history and county coverage intact.
+
+The administrator review requires the Property and Mail companions. The ledger
+and its CLI also work on installations without the Home Assistant frontend.
+
 ## CLI
 
 Set `PROPERTY_API_URL` and `PROPERTY_API_TOKEN` at runtime, or use an owner-only

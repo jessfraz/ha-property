@@ -471,9 +471,10 @@ function evidenceItem(evidence, kind = '') {
   item.append(node('strong', evidence.document), node('p', `${label(evidence.source)} · observed ${date(evidence.observed_at, true)}`), node('p', `Effective ${date(evidence.effective_at, true)}`, 'muted'));
   if (evidence.url) {
     try {
-      const destination = new URL(evidence.url);
+      const isMail = evidence.source === 'owner_document' && /^\/property-mail-review\/[a-f0-9-]{36}\/[A-Za-z0-9_-]{1,200}$/.test(evidence.url);
+      const destination = isMail ? new URL(evidence.url, location.origin) : new URL(evidence.url);
       if (['https:', 'http:'].includes(destination.protocol) && !destination.username && !destination.password) {
-        const link = node('a', 'Open evidence source ↗');
+        const link = node('a', isMail ? 'View original Mail scan ↗' : 'Open evidence source ↗');
         link.href = destination.href;
         link.target = '_blank';
         link.rel = 'noopener noreferrer';

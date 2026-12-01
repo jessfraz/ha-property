@@ -58,7 +58,7 @@ fn invalid(message: &'static str) -> CountyError {
 fn selector(value: &'static str) -> Result<Selector, CountyError> {
     Selector::parse(value).map_err(|_| invalid("county form selector is invalid"))
 }
-fn ain(value: &str) -> Result<String, CountyError> {
+pub(super) fn ain(value: &str) -> Result<String, CountyError> {
     if value.len() > 20
         || !value
             .bytes()

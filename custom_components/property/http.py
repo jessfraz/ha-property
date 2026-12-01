@@ -26,7 +26,7 @@ _ROUTES = (
     ),
     (
         re.compile(
-            r"property/resolve|imports/preview|imports/county-balance-preview|imports|sync"
+            r"property/resolve|imports/preview|imports/county-balance-preview|imports/mail-notice-review|imports|sync"
         ),
         frozenset({"POST"}),
     ),
@@ -112,7 +112,11 @@ class PropertyView(HomeAssistantView):
             raise web.HTTPServiceUnavailable
         if not user.is_active or not user.is_admin:
             raise web.HTTPForbidden
-        if request.method in {"POST", "PATCH"} and response.status < 300:
+        if (
+            path in {"imports", "property", "sync"}
+            and request.method in {"POST", "PATCH"}
+            and response.status < 300
+        ):
             entry = coordinator.config_entry
             if entry is not None:
                 entry.async_create_background_task(

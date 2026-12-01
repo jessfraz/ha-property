@@ -512,7 +512,7 @@ fn preview_hash(revision: i64, input: &ImportInput) -> Result<String, TaxError> 
     ))?)))
 }
 
-fn build_preview(snapshot: &Snapshot, input: ImportInput) -> Result<Preview, TaxError> {
+pub(crate) fn build_preview(snapshot: &Snapshot, input: ImportInput) -> Result<Preview, TaxError> {
     input.validate()?;
     input.property.validate_history(Utc::now())?;
     if snapshot

@@ -22,6 +22,7 @@ use crate::{
         CountyError,
         los_angeles::assessment::{self, AddressCandidates},
         los_angeles::balance::{self, BrowserBalancePage},
+        los_angeles::mail_notice::{self, MailReview, MailReviewRequest},
     },
     store::{ApplyRequest, ApplyResult, ObservationKind, Preview, PropertyState, Store},
     sync::{SyncRun, SyncStore},
@@ -695,6 +696,17 @@ async fn county_balance_preview(
     let revision = value.revision;
     Ok(private(value, Some(revision)))
 }
+/// Match a Mail scan against the bound parcel and preview confirmed printed terms.
+#[endpoint {method=POST,path="/v1/imports/mail-notice-review",tags=["imports"],request_body_max_bytes=2*1024*1024}]
+async fn mail_notice_review(
+    request: RequestContext<Arc<Context>>,
+    body: TypedBody<MailReviewRequest>,
+) -> Result<Private<MailReview>, HttpError> {
+    authenticate(&request, true)?;
+    let snapshot = request.context().store.snapshot().await?;
+    let review = mail_notice::review(&snapshot, body.into_inner(), Utc::now())?;
+    Ok(private(review, Some(snapshot.revision)))
+}
 /// Apply the exact preview with optimistic revision and durable idempotency protection.
 #[endpoint {method=POST,path="/v1/imports",tags=["imports"],request_body_max_bytes=8*1024*1024}]
 async fn apply(
@@ -772,7 +784,7 @@ async fn schema(request: RequestContext<Arc<Context>>) -> Result<Response<Body>,
 }
 pub fn description() -> anyhow::Result<ApiDescription<Arc<Context>>> {
     let mut api = ApiDescription::new();
-    let endpoints: [dropshot::ApiEndpoint<Arc<Context>>; 22] = [
+    let endpoints: [dropshot::ApiEndpoint<Arc<Context>>; 23] = [
         index.into(),
         app_js.into(),
         app_css.into(),
@@ -791,6 +803,7 @@ pub fn description() -> anyhow::Result<ApiDescription<Arc<Context>>> {
         payments.into(),
         preview.into(),
         county_balance_preview.into(),
+        mail_notice_review.into(),
         apply.into(),
         sync_request.into(),
         sync_get.into(),

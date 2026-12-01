@@ -771,6 +771,171 @@
           }
         ]
       },
+      "MailReview": {
+        "oneOf": [
+          {
+            "properties": {
+              "state": {
+                "enum": [
+                  "unrecognized"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "state"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "state": {
+                "enum": [
+                  "parcel_mismatch"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "state"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "amounts": {
+                "items": {
+                  "format": "int64",
+                  "nullable": true,
+                  "type": "integer"
+                },
+                "maxItems": 2,
+                "minItems": 2,
+                "type": "array"
+              },
+              "fiscal_year": {
+                "format": "uint16",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "parcel": {
+                "type": "string"
+              },
+              "sequence": {
+                "type": "string"
+              },
+              "state": {
+                "enum": [
+                  "needs_review"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "amounts",
+              "fiscal_year",
+              "parcel",
+              "sequence",
+              "state"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "notice": {
+                "$ref": "#/components/schemas/Notice"
+              },
+              "state": {
+                "enum": [
+                  "already_recorded"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "notice",
+              "state"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "state": {
+                "enum": [
+                  "conflict"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "state"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "preview": {
+                "$ref": "#/components/schemas/Preview"
+              },
+              "state": {
+                "enum": [
+                  "ready"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "preview",
+              "state"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "MailReviewRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "confirmed": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PrintedTerms"
+              }
+            ],
+            "nullable": true
+          },
+          "scan": {
+            "$ref": "#/components/schemas/MailScan"
+          }
+        },
+        "required": [
+          "scan"
+        ],
+        "type": "object"
+      },
+      "MailScan": {
+        "additionalProperties": false,
+        "properties": {
+          "instance_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "item_id": {
+            "type": "string"
+          },
+          "pages": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "instance_id",
+          "item_id",
+          "pages"
+        ],
+        "type": "object"
+      },
       "Notice": {
         "additionalProperties": false,
         "properties": {
@@ -1135,6 +1300,51 @@
         ],
         "type": "object"
       },
+      "PrintedInstallment": {
+        "additionalProperties": false,
+        "properties": {
+          "amount": {
+            "type": "string"
+          },
+          "delinquent_at": {
+            "description": "County-local date and time as printed, including the cutoff time.",
+            "format": "partial-date-time",
+            "type": "string"
+          },
+          "due_date": {
+            "format": "date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "amount",
+          "delinquent_at",
+          "due_date"
+        ],
+        "type": "object"
+      },
+      "PrintedTerms": {
+        "additionalProperties": false,
+        "properties": {
+          "installments": {
+            "items": {
+              "$ref": "#/components/schemas/PrintedInstallment"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "notice_date": {
+            "format": "date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "installments",
+          "notice_date"
+        ],
+        "type": "object"
+      },
       "PropertyBinding": {
         "additionalProperties": false,
         "properties": {
@@ -1413,7 +1623,7 @@
   "info": {
     "description": "Evidence-backed property tax ledger. Bearer authentication or trusted HA ingress. Imports require exact preview hash, If-Match revision and an idempotency key. No payment submission or mark-paid API.",
     "title": "Property API",
-    "version": "0.1.13"
+    "version": "0.1.14"
   },
   "openapi": "3.0.3",
   "paths": {
@@ -1671,6 +1881,59 @@
           }
         },
         "summary": "Bind a visible county inquiry to the confirmed property before previewing it.",
+        "tags": [
+          "imports"
+        ]
+      }
+    },
+    "/v1/imports/mail-notice-review": {
+      "post": {
+        "operationId": "mail_notice_review",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MailReviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MailReview"
+                }
+              }
+            },
+            "description": "successful operation",
+            "headers": {
+              "cache-control": {
+                "required": true,
+                "schema": {
+                  "type": "string"
+                },
+                "style": "simple"
+              },
+              "etag": {
+                "schema": {
+                  "nullable": true,
+                  "type": "string"
+                },
+                "style": "simple"
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Match a Mail scan against the bound parcel and preview confirmed printed terms.",
         "tags": [
           "imports"
         ]
