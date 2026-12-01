@@ -97,8 +97,10 @@ class PropertyMailReview extends HTMLElement {
     if (item.id !== reference.item_id || item.scan_status !== 'completed' || !item.has_pdf) throw new Error('Mail has no completed PDF for this item.');
     if (reference.revision && String(item.revision) !== reference.revision) throw new Error('Mail has a newer version of this item. The original reviewed version cannot be verified.');
     const scan = { instance_id: reference.instance_id, item_id: reference.item_id, revision: item.revision, expected_ocr_sha256: reference.expected_ocr_sha256 ?? null };
-    const review = await this.#review(scan, null, signal);
-    if (review.state === 'source_changed') throw new Error('Mail’s scan text changed since this notice was reviewed. The recorded source cannot be verified.');
+    // A pinned evidence link must still match before exposing the current PDF.
+    if (reference.expected_ocr_sha256 && !item.has_ocr) throw new Error('The reviewed scan text is no longer available in Mail.');
+    const review = item.has_ocr ? await this.#review(scan, null, signal) : undefined;
+    if (review?.state === 'source_changed') throw new Error('Mail’s scan text changed since this notice was reviewed. The recorded source cannot be verified.');
     const source = el('div', undefined, 'source');
     source.append(el('strong', 'Original Mail scan'), el('span', item.sender || 'Sender unavailable'));
     const pdf = button('View original PDF', async () => {
@@ -115,7 +117,7 @@ class PropertyMailReview extends HTMLElement {
       } catch (error) { this.#error(error, signal); pdf.disabled = false; }
     }, true);
     source.append(pdf); this.#source.replaceChildren(source);
-    if (!item.has_ocr) throw new Error('OCR is unavailable for this scan. The PDF remains available in Mail.');
+    if (!review) { this.#status.textContent = 'Text recognition is unavailable. The original PDF is available above.'; return; }
     this.#status.textContent = '';
     if (review.state === 'unrecognized' || review.state === 'parcel_mismatch') {
       this.#status.textContent = review.state === 'parcel_mismatch' ? 'This notice belongs to a different parcel. It stays in Mail.' : 'This scan does not identify one Los Angeles County supplemental bill. It stays in Mail.';
@@ -162,7 +164,13 @@ class PropertyMailReview extends HTMLElement {
         if (result.state === 'source_changed') throw new Error('Mail updated this scan. Reopen the notice to review the new text.');
         if (result.state === 'conflict') throw new Error('The printed terms conflict with an existing bill. The ledger is unchanged. Check the source before proceeding.');
         if (result.state !== 'ready' && result.state !== 'already_recorded') throw new Error('This scan no longer matches the confirmed property. Reopen the notice.');
-        this.#showResult(result, form, confirmed.notice_date, verifySource, signal);
+        const verifyReviewedSource = async () => {
+          const current = await this.#review(scan, null, signal);
+          if (current.state !== 'needs_review' || current.ocr_sha256 !== scan.expected_ocr_sha256) {
+            throw new Error('Mail updated this scan. Reopen the notice to review the current evidence.');
+          }
+        };
+        this.#showResult(result, form, confirmed.notice_date, verifyReviewedSource, signal);
       } catch (error) { this.#error(error, signal); }
       finally { form.inert = false; next.disabled = false; }
     });
