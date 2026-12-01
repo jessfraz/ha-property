@@ -18,6 +18,11 @@ from .models import PropertyData
 
 _LOGGER = logging.getLogger(__name__)
 
+_ALERT_REASONS = {
+    "delinquent": "overdue installments",
+    "contradiction": "installments with conflicting evidence",
+}
+
 
 class PropertyCoordinator(DataUpdateCoordinator[PropertyData]):
     """Native HA state is derived only from the canonical ledger projection."""
@@ -37,7 +42,7 @@ class PropertyCoordinator(DataUpdateCoordinator[PropertyData]):
         self.entry = entry
         self.last_success_at: datetime | None = None
         self._stopped = False
-        self._last_notified: int | None = None
+        self._last_notified: frozenset[tuple[str, str]] = frozenset()
 
     @callback
     def async_stop(self) -> None:
@@ -128,18 +133,23 @@ class PropertyCoordinator(DataUpdateCoordinator[PropertyData]):
     @callback
     def _notify(self, data: PropertyData) -> None:
         notification_id = f"property_{self.entry.entry_id}_attention"
-        if not self.entry.options.get(CONF_NOTIFICATIONS, True):
+        alerts = frozenset(
+            (item.id, item.state)
+            for item in data.installments
+            if item.state in _ALERT_REASONS
+        )
+        if not alerts or not self.entry.options.get(CONF_NOTIFICATIONS, True):
             persistent_notification.async_dismiss(self.hass, notification_id)
-            self._last_notified = None
-        elif data.needs_attention == 0:
-            persistent_notification.async_dismiss(self.hass, notification_id)
-            self._last_notified = 0
-        elif self._last_notified != data.needs_attention:
+            self._last_notified = frozenset()
+        elif self._last_notified != alerts:
+            states = {state for _, state in alerts}
+            reasons = " and ".join(
+                reason for state, reason in _ALERT_REASONS.items() if state in states
+            )
             persistent_notification.async_create(
                 self.hass,
-                "Property tax evidence needs attention. Review Property for "
-                "missing evidence, balances, and deadlines. No payment has been made.",
-                title="Property needs attention",
+                f"Review {reasons} in Property.",
+                title="Property tax installments need attention",
                 notification_id=notification_id,
             )
-            self._last_notified = data.needs_attention
+            self._last_notified = alerts

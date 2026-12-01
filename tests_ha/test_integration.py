@@ -200,14 +200,35 @@ async def test_repairs_and_notifications_follow_the_ledger_and_unload_cleanly(
     backend: Backend,
 ) -> None:
     websocket = await hass_ws_client(hass)
+    backend.document["installments"] = [
+        installment(state="paid"),
+        installment(identity="future-installment"),
+        installment(state="pending_payment", identity="pending-installment"),
+    ]
+    backend.document["needs_attention"] = 3
+    backend.document["issues"] = [{"code": "unknown_property_balance"}]
+    await entry.runtime_data.async_refresh()
     await websocket.send_json({"id": 1, "type": "persistent_notification/get"})
+    assert (await websocket.receive_json())["result"] == []
+
+    backend.document["installments"] = [
+        installment(state="delinquent"),
+        installment(state="contradiction", identity="conflicting-installment"),
+    ]
+    await entry.runtime_data.async_refresh()
+    await websocket.send_json({"id": 2, "type": "persistent_notification/get"})
     result = await websocket.receive_json()
     assert result["success"]
     notifications = result["result"]
     assert len(notifications) == 1
     assert notifications[0]["notification_id"] == f"property_{entry.entry_id}_attention"
-    assert "No payment has been made" in notifications[0]["message"]
-    backend.document["needs_attention"] = 0
+    assert "overdue" in notifications[0]["message"]
+    assert "conflicting evidence" in notifications[0]["message"]
+
+    backend.document["installments"] = [
+        installment(state="paid"),
+        installment(identity="future-installment"),
+    ]
     backend.document["coverage"] = [
         {"capability": capability, "status": "complete"}
         for capability in ("notices", "assessments", "balances", "payments")
@@ -216,7 +237,8 @@ async def test_repairs_and_notifications_follow_the_ledger_and_unload_cleanly(
     backend.document["issues"] = [{"code": "coverage_gap"}]
     await entry.runtime_data.async_refresh()
     assert hass.states.is_state("sensor.property_county_coverage", "incomplete")
-    await websocket.send_json({"id": 2, "type": "persistent_notification/get"})
+    assert hass.states.is_state("sensor.property_needs_attention", "3")
+    await websocket.send_json({"id": 3, "type": "persistent_notification/get"})
     assert (await websocket.receive_json())["result"] == []
     assert await hass.config_entries.async_unload(entry.entry_id)
     registry = ir.async_get(hass)
