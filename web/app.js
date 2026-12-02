@@ -1,4 +1,4 @@
-import { mountAppShell, setNotice } from './kit.js';
+import { mountAppShell, setButtonBusy, setNotice } from './kit.js';
 
 /** @param {string} id */
 function element(id) {
@@ -690,7 +690,8 @@ function updatePropertyReview() {
 
 function setSetupBusy(busy) {
   setupBusy = busy;
-  for (const id of ['setup-label', 'setup-bought-on', 'confirm-parcel', 'lookup-parcels']) element(id).disabled = busy;
+  for (const id of ['setup-label', 'setup-bought-on', 'confirm-parcel']) element(id).disabled = busy;
+  setButtonBusy(element('lookup-parcels'), Boolean(lookupController), busy);
   for (const radio of document.querySelectorAll('[name="lookup-method"]')) radio.disabled = busy;
   updateLookupMethod();
   for (const radio of element('parcel-options').querySelectorAll('input')) radio.disabled = busy || Boolean(lookup?.truncated);
@@ -709,7 +710,7 @@ function invalidatePropertyLookup() {
   element('lookup-result').hidden = true;
   element('property-confirmation').hidden = true;
   element('parcel-options').replaceChildren();
-  element('lookup-parcels').disabled = setupBusy;
+  setButtonBusy(element('lookup-parcels'), false, setupBusy);
   setNotice(element('setup-notice'), '');
   updatePropertyReview();
 }
@@ -815,7 +816,7 @@ element('parcel-lookup-form').addEventListener('submit', async event => {
   const generation = setupGeneration;
   const controller = new AbortController();
   lookupController = controller;
-  element('lookup-parcels').disabled = true;
+  setButtonBusy(element('lookup-parcels'), true);
   setNotice(element('setup-notice'), 'Looking up published county parcel records…');
   try {
     const query = document.querySelector('[name="lookup-method"]:checked').value === 'parcel'
@@ -830,7 +831,7 @@ element('parcel-lookup-form').addEventListener('submit', async event => {
   } finally {
     if (lookupController === controller) {
       lookupController = null;
-      element('lookup-parcels').disabled = setupBusy;
+      setButtonBusy(element('lookup-parcels'), false, setupBusy);
     }
   }
 });
