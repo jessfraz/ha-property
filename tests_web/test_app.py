@@ -37,6 +37,36 @@ async def paste_import(page: Page, evidence: dict[str, object]) -> None:
     await page.get_by_role("button", name="Preview import", exact=True).click()
 
 
+async def test_bookmarked_bill_uses_its_opaque_id_and_restores_after_reload(
+    property_backend: PropertyBackend, page: Page
+) -> None:
+    await property_backend.seed(evidence_input())
+    await login(page, property_backend)
+    await page.get_by_role("link", name="Bills", exact=True).click()
+    await page.get_by_role(
+        "button", name="View bill FY 2030 · ANNUAL · version 1"
+    ).click()
+    dialog = page.get_by_role("dialog", name="Annual bill")
+    await expect(dialog).to_be_visible()
+    await expect(page).to_have_url(re.compile(r"#/bills/bill/[a-f0-9]{64}$"))
+    bookmark = page.url
+    await page.reload()
+    await page.get_by_label("API token", exact=True).fill(property_backend.token)
+    await page.get_by_role("button", name="Connect", exact=True).click()
+    await expect(dialog).to_be_visible()
+    await expect(page).to_have_url(bookmark)
+    await page.go_back()
+    await expect(dialog).to_be_hidden()
+    await page.go_forward()
+    await expect(dialog).to_be_visible()
+    await page.keyboard.press("Escape")
+    await expect(dialog).to_be_hidden()
+    await expect(page).to_have_url(re.compile(r"#/bills$"))
+    await page.goto(bookmark[:-64] + "0" * 64)
+    await expect(dialog).to_be_hidden()
+    await expect(page).to_have_url(re.compile(r"#/bills$"))
+
+
 async def test_empty_setup_then_reviewed_import_updates_all_views(
     property_backend: PropertyBackend, page: Page
 ) -> None:
@@ -73,16 +103,16 @@ async def test_empty_setup_then_reviewed_import_updates_all_views(
         page.get_by_role("dialog", name="Bill awaiting notice")
     ).to_contain_text("FY 2030 · MISSING · version 1")
     await page.keyboard.press("Escape")
-    await page.get_by_role("button", name="Property", exact=True).click()
+    await page.get_by_role("link", name="Property", exact=True).click()
     await expect(page.locator("#property-view")).to_be_visible()
     for capability in ("Notices", "Assessments", "Balances", "Payments"):
         source = page.locator("#coverage article").filter(
             has=page.get_by_role("heading", name=capability, exact=True)
         )
         await expect(source).to_contain_text("Partial")
-    await page.get_by_role("button", name="Overview", exact=True).click()
+    await page.get_by_role("link", name="Overview", exact=True).click()
     await expect(page.locator("#deadline-section")).not_to_be_visible()
-    await page.get_by_role("button", name="Bills", exact=True).click()
+    await page.get_by_role("link", name="Bills", exact=True).click()
     await expect(page.locator("#installments article")).to_have_count(4)
     second = page.locator("#installments article").filter(
         has=page.get_by_role("heading", name="Installment 2", exact=True)
@@ -109,13 +139,13 @@ async def test_empty_setup_then_reviewed_import_updates_all_views(
     await expect(dialog.get_by_text("Payment", exact=True)).to_be_visible()
     await page.keyboard.press("Escape")
     await expect(dialog).not_to_be_visible()
-    await page.get_by_role("button", name="Assessments", exact=True).click()
+    await page.get_by_role("link", name="Assessments", exact=True).click()
     await expect(page.locator("#assessments")).to_contain_text("$420,000.00")
     await expect(page.locator("#assessments")).to_contain_text(
         "Fictional assessment <script>not instructions</script>"
     )
     await expect(page.locator("#assessments script")).to_have_count(0)
-    await page.get_by_role("button", name="Property", exact=True).click()
+    await page.get_by_role("link", name="Property", exact=True).click()
     await expect(page.locator("#binding")).to_contain_text("06037")
     await expect(page.locator("#coverage article")).to_have_count(4)
     await page.get_by_role("button", name="Check county source", exact=True).click()
@@ -199,7 +229,7 @@ async def test_unknown_balance_and_missing_notice_are_not_zero_or_paid(
         "No current county balance is on file."
     )
     await expect(page.locator("#summary")).not_to_contain_text("$0.00")
-    await page.get_by_role("button", name="Bills", exact=True).click()
+    await page.get_by_role("link", name="Bills", exact=True).click()
     await expect(
         page.locator("#bills").get_by_role("heading", name="Bill awaiting notice")
     ).to_have_count(2)
@@ -241,7 +271,7 @@ async def test_payment_lifecycle_is_visible_without_closing_installments(
     await expect(
         page.locator("#installments .tag").get_by_text("Paid", exact=True)
     ).to_have_count(0)
-    await page.get_by_role("button", name="Bills", exact=True).click()
+    await page.get_by_role("link", name="Bills", exact=True).click()
     await expect(page.locator("#payments").get_by_role("heading")).to_have_text(
         status.replace("_", " ").capitalize()
     )
@@ -312,7 +342,7 @@ async def test_integration_credential_has_no_owner_controls(
     await expect(
         page.get_by_role("button", name="Import evidence", exact=True)
     ).not_to_be_visible()
-    await page.get_by_role("button", name="Property", exact=True).click()
+    await page.get_by_role("link", name="Property", exact=True).click()
     await expect(
         page.get_by_role("button", name="Check county source", exact=True)
     ).to_be_disabled()
@@ -371,7 +401,7 @@ async def test_ingress_nontrailing_frame_path_uses_the_real_peer_listener(
     )
     await expect(page.locator("#property-label")).to_have_text("Example property")
     await expect(page.locator("#login")).not_to_be_visible()
-    await page.get_by_role("button", name="Property", exact=True).click()
+    await page.get_by_role("link", name="Property", exact=True).click()
     await page.get_by_role("button", name="Check county source", exact=True).click()
     await expect(page.locator("#sync-status")).to_contain_text("unavailable")
     assert prefix + "/app.js" in paths
@@ -393,10 +423,10 @@ async def test_responsive_navigation_keyboard_and_dialog_focus(
     await page.emulate_media(color_scheme=theme)
     await login(page, property_backend)
     assert not await page.evaluate("document.documentElement.scrollWidth > innerWidth")
-    bills = page.get_by_role("button", name="Bills", exact=True)
+    bills = page.get_by_role("link", name="Bills", exact=True)
     await bills.focus()
     await page.keyboard.press("Enter")
-    await expect(bills).to_have_attribute("aria-pressed", "true")
+    await expect(bills).to_have_attribute("aria-current", "page")
     await expect(
         page.get_by_role("heading", name="Bills", exact=True).first
     ).to_be_visible()

@@ -111,17 +111,17 @@ async def test_populated_ledger_groups_causes_without_losing_bill_actions(
         page.get_by_role("dialog", name="Bill awaiting notice")
     ).to_contain_text("FY 2025 · MISSING")
     await page.keyboard.press("Escape")
-    await page.get_by_role("button", name="Bills", exact=True).click()
+    await page.get_by_role("link", name="Bills", exact=True).click()
     await expect(page.locator("#summary")).not_to_be_visible()
     await expect(page.locator("#bills .bill-year > h2")).to_have_text(
         ["FY 2030", "FY 2025", "FY 2024", "FY 2023", "FY 2022", "FY 2021"]
     )
-    await page.get_by_role("button", name="Assessments", exact=True).click()
+    await page.get_by_role("link", name="Assessments", exact=True).click()
     await expect(page.locator("#assessments .record-heading h3")).to_have_text(
         [f"FY {year} assessment" for year in [2030, 2025, 2024, 2023, 2022, 2021]]
     )
     await expect(page.locator("#assessments details[open]")).to_have_count(0)
-    await page.get_by_role("button", name="Property", exact=True).click()
+    await page.get_by_role("link", name="Property", exact=True).click()
     await expect(page.locator("#coverage article")).to_have_count(4)
     await expect(page.locator("#coverage details[open]")).to_have_count(0)
     await page.get_by_text("Source details", exact=True).first.click()
@@ -138,7 +138,7 @@ async def test_partial_balance_coverage_does_not_erase_a_known_imported_balance(
     await expect(page.locator("#summary")).to_contain_text("$900.00")
     await expect(page.locator("#overview-note")).not_to_be_visible()
     await expect(page.locator("#overview-items")).not_to_contain_text("Balances")
-    await page.get_by_role("button", name="Property", exact=True).click()
+    await page.get_by_role("link", name="Property", exact=True).click()
     balance = page.locator("#coverage article").filter(
         has=page.get_by_role("heading", name="Balances", exact=True)
     )
@@ -184,7 +184,7 @@ async def test_overview_shows_open_installments_once_and_keeps_history_on_bills(
         page.get_by_role("heading", name="Installment 2", exact=True)
     ).to_have_count(2)
     await expect(page.locator("#deadline-section")).not_to_be_visible()
-    await page.get_by_role("button", name="Bills", exact=True).click()
+    await page.get_by_role("link", name="Bills", exact=True).click()
     await expect(page.locator("#deadline-section")).to_be_visible()
     await expect(page.locator("#installments article")).to_have_count(4)
 
@@ -199,7 +199,7 @@ async def test_optional_purchase_date_persists_and_can_restore_retained_history(
     revision = before["revision"]
     assert isinstance(revision, int)
     await login(page, property_backend)
-    await page.get_by_role("button", name="Property", exact=True).click()
+    await page.get_by_role("link", name="Property", exact=True).click()
     bought = page.locator("#binding").get_by_label("Bought on (optional)", exact=True)
     await expect(bought).to_have_value("")
     await bought.fill("2024-06-30")
@@ -214,7 +214,7 @@ async def test_optional_purchase_date_persists_and_can_restore_retained_history(
     assert saved["revision"] == revision + 1
     await page.reload()
     await login(page, property_backend)
-    await page.get_by_role("button", name="Property", exact=True).click()
+    await page.get_by_role("link", name="Property", exact=True).click()
     await expect(bought).to_have_value("2024-06-30")
     await bought.fill("")
     await page.get_by_role("button", name="Save date", exact=True).click()
@@ -222,5 +222,5 @@ async def test_optional_purchase_date_persists_and_can_restore_retained_history(
     _, restored = await property_backend.request("GET", "/v1/property")
     binding = restored["property"]
     assert isinstance(binding, dict) and binding["bought_on"] is None
-    await page.get_by_role("button", name="Assessments", exact=True).click()
+    await page.get_by_role("link", name="Assessments", exact=True).click()
     await expect(page.locator("#assessments .record")).to_have_count(6)

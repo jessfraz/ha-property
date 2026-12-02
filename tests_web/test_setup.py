@@ -349,7 +349,7 @@ async def test_sync_poll_failure_resumes_the_existing_receipt_without_resubmissi
 ) -> None:
     await property_backend.seed(evidence_input())
     await login(page, property_backend)
-    await page.get_by_role("button", name="Property", exact=True).click()
+    await page.get_by_role("link", name="Property", exact=True).click()
     posts: list[str] = []
     reads: list[str] = []
 
@@ -387,7 +387,7 @@ async def test_sync_display_is_bounded_and_never_calls_running_work_completed(
 ) -> None:
     await property_backend.seed(evidence_input())
     await login(page, property_backend)
-    await page.get_by_role("button", name="Property", exact=True).click()
+    await page.get_by_role("link", name="Property", exact=True).click()
     polling = asyncio.Event()
     release = asyncio.Event()
     posts: list[str] = []

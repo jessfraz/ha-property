@@ -1,5 +1,5 @@
 name: Property
-version: "0.1.16"
+version: "0.1.17"
 slug: property
 description: An evidence-backed property tax ledger
 url: https://github.com/jessfraz/ha-property
