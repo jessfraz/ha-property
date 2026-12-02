@@ -1,4 +1,4 @@
-import { mountAppShell, setButtonBusy, setNotice } from './kit.js';
+import { createAppNavigation, isPlainNavigationClick, mountAppShell, setButtonBusy, setNotice } from './kit.js';
 
 /** @param {string} id */
 function element(id) {
@@ -154,6 +154,7 @@ async function refresh() {
     shell.setStatus('Connected', 'ok');
     setNotice(element('notice'), '');
     render();
+    navigation.restore();
     return true;
   } catch (error) {
     shell.setStatus(current ? 'Refresh failed · showing previous snapshot' : 'Disconnected', current ? 'stale' : 'error');
@@ -491,7 +492,7 @@ function evidenceItem(evidence, kind = '') {
 }
 
 /** @param {object} bill */
-function openBill(bill) {
+function showBill(bill) {
   const dialog = element('bill-detail');
   const host = element('bill-content');
   element('bill-title').textContent = bill.bill_kind ? `${label(bill.bill_kind)} bill` : 'Bill awaiting notice';
@@ -522,7 +523,7 @@ function openBill(bill) {
     evidence.append(list);
     host.append(evidence);
   }
-  dialog.showModal();
+  if (!dialog.open) dialog.showModal();
 }
 
 function renderAssessments() {
@@ -651,23 +652,94 @@ function countyToday() {
   return new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Los_Angeles' }).format(new Date());
 }
 
+const viewTitles = { overview: 'Overview', bills: 'Bills', assessments: 'Assessments', property: 'Property' };
+const billId = /^[a-f0-9]{64}$/;
+let activeRoute = { view: 'overview' };
+let modalOpener = null;
+
+function parseRoute(path) {
+  const [view = 'overview', dialog, id, ...rest] = path === '/' ? [] : path.slice(1).split('/');
+  if (!Object.hasOwn(viewTitles, view) || rest.length) return null;
+  if (!dialog && !id) return { view };
+  if (dialog === 'import' && !id) return { view, dialog };
+  if (dialog === 'bill' && billId.test(id ?? '')) return { view, dialog, id };
+  return null;
+}
+
+function formatRoute(route) {
+  if (!route.dialog) return route.view === 'overview' ? '/' : `/${route.view}`;
+  return `/${route.view}/${route.dialog}${route.id ? `/${route.id}` : ''}`;
+}
+
+const navigation = createAppNavigation({
+  scope: 'property', parse: parseRoute, format: formatRoute,
+  fallback: (path) => {
+    const view = path.split('/')[1];
+    return { view: Object.hasOwn(viewTitles, view) ? view : 'overview' };
+  },
+  render: renderRoute, onHostChange: updateRouteLinks,
+});
+
+function updateRouteLinks() {
+  for (const link of document.querySelectorAll('[data-view]'))
+    link.href = navigation.url({ view: link.dataset.view });
+  document.querySelector('.wordmark').href = navigation.url({ view: 'overview' });
+}
+
+function renderRoute(route, opener) {
+  const previous = activeRoute;
+  activeRoute = route;
+  for (const link of document.querySelectorAll('[data-view]')) {
+    if (link.dataset.view === route.view) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
+  }
+  for (const view of Object.keys(viewTitles)) element(`${view}-view`).hidden = view !== route.view;
+  element('view-title').textContent = viewTitles[route.view];
+  updateImportEmphasis();
+  if (!current) return;
+
+  const billDialog = element('bill-detail');
+  const importDialog = element('import-dialog');
+  if (route.dialog !== 'bill' && billDialog.open) billDialog.close();
+  if (route.dialog !== 'import' && importDialog.open) importDialog.close();
+  if (!route.dialog && previous.dialog) {
+    const fallback = document.querySelector('[data-view][aria-current="page"]');
+    (modalOpener?.isConnected && modalOpener.getClientRects().length ? modalOpener : fallback)?.focus();
+    modalOpener = null;
+  } else if (route.dialog) {
+    if (opener) modalOpener = opener;
+    if (route.dialog === 'bill') {
+      const bill = current.summary.bills.find(item => item.id === route.id);
+      if (!bill) {
+        navigation.go({ view: route.view }, { replace: true });
+        setNotice(element('notice'), 'That bill is no longer available.', 'error');
+        return;
+      }
+      showBill(bill);
+    } else if (!canWrite) navigation.go({ view: route.view }, { replace: true });
+    else if (!importDialog.open) importDialog.showModal();
+  }
+}
+
 /** @param {string} view */
 function selectView(view) {
-  const titles = { overview: 'Overview', bills: 'Bills', assessments: 'Assessments', property: 'Property' };
-  if (!Object.hasOwn(titles, view)) return;
-  for (const button of document.querySelectorAll('[data-view]')) button.setAttribute('aria-pressed', String(button.dataset.view === view));
-  for (const name of Object.keys(titles)) element(`${name}-view`).hidden = name !== view;
-  element('view-title').textContent = titles[view];
-  updateImportEmphasis();
+  if (Object.hasOwn(viewTitles, view)) navigation.go({ view });
 }
 
 function updateImportEmphasis() {
   importButton.classList.toggle('quiet', !element('overview-view').hidden && Boolean(document.getElementById('missing-notices-title')));
 }
 
+function openBill(bill) {
+  if (billId.test(bill.id)) navigation.go({ view: activeRoute.view, dialog: 'bill', id: bill.id }, { opener: document.activeElement });
+}
+
 function openImport() {
-  if (!canWrite) return;
-  element('import-dialog').showModal();
+  if (canWrite) navigation.go({ view: activeRoute.view, dialog: 'import' }, { opener: document.activeElement });
+}
+
+function closeDialog() {
+  if (!importBusy) navigation.backTo({ view: activeRoute.view });
 }
 
 function openSetup() {
@@ -1145,8 +1217,24 @@ element('overview-coverage').addEventListener('click', () => {
   title.tabIndex = -1;
   title.focus();
 });
-for (const button of document.querySelectorAll('[data-view]')) button.addEventListener('click', () => selectView(button.dataset.view));
-element('close-bill').addEventListener('click', () => element('bill-detail').close());
-element('close-import').addEventListener('click', () => element('import-dialog').close());
-element('import-dialog').addEventListener('cancel', event => { if (importBusy) event.preventDefault(); });
+for (const link of document.querySelectorAll('[data-view], .wordmark')) link.addEventListener('click', event => {
+  if (!isPlainNavigationClick(event)) return;
+  event.preventDefault();
+  selectView(link.dataset.view ?? 'overview');
+});
+document.querySelector('.skip-link').addEventListener('click', event => {
+  event.preventDefault();
+  const main = element('main');
+  main.tabIndex = -1;
+  main.focus();
+});
+for (const id of ['close-bill', 'close-import']) element(id).addEventListener('click', closeDialog);
+for (const id of ['bill-detail', 'import-dialog']) element(id).addEventListener('cancel', event => {
+  event.preventDefault();
+  closeDialog();
+});
+updateRouteLinks();
+navigation.start();
+window.addEventListener('pagehide', navigation.stop);
+window.addEventListener('pageshow', navigation.start);
 refresh();
