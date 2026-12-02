@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import re
 from collections.abc import AsyncIterator
 from pathlib import Path
 
@@ -13,6 +14,9 @@ from playwright.async_api import Page, expect
 from tests_web.conftest import PropertyBackend
 
 ASSETS = Path(__file__).resolve().parents[1] / "custom_components/property/frontend"
+PANEL = "/0123abcd_property"
+INGRESS = "/api/hassio_ingress/fictional-property"
+REFERENCE = "/00000000-0000-4000-8000-000000000001/demo-letter"
 OCR = """LOS ANGELES COUNTY
 SUPPLEMENTAL SECURED PROPERTY TAX BILL
 SUPPLEMENTAL SECURED PROPERTY TAX FOR FISCAL YEAR JULY 1, 2026 TO JUNE 30, 2027
@@ -72,9 +76,9 @@ panel.route={path:'/00000000-0000-4000-8000-000000000001/demo-letter'};</script>
                     "revision": 7,
                 }
             )
-        if path == f"{selected}/ocr":
+        if path == f"{selected}/revisions/7/ocr":
             return web.json_response({"pages": [OCR]})
-        if path == f"{selected}/pdf":
+        if path == f"{selected}/revisions/7/pdf":
             return web.Response(body=b"%PDF-1.4\n%%EOF", content_type="application/pdf")
         raise web.HTTPNotFound
 
@@ -93,10 +97,103 @@ panel.route={path:'/00000000-0000-4000-8000-000000000001/demo-letter'};</script>
         )
         return web.json_response(body, status=status)
 
+    async def sidebar(_: web.Request) -> web.Response:
+        return web.Response(
+            content_type="text/html",
+            text=f"""<!doctype html><home-assistant></home-assistant>
+<iframe title="Property app" src="{INGRESS}/" style="width:100%;height:95vh"></iframe>
+<script>
+const root = document.querySelector('home-assistant');
+root.hass = {{
+  user: {{is_admin: true}},
+  panels: {{'{PANEL[1:]}': {{
+    url_path: '{PANEL[1:]}', component_name: 'app', config: {{addon: '{PANEL[1:]}'}},
+  }}}},
+  fetchWithAuth: (path, options) => fetch(path, options),
+}};
+const frame = document.querySelector('iframe');
+const notify = () => frame.contentWindow.postMessage({{
+  type: 'home-assistant/properties',
+  route: {{prefix: '{PANEL}', path: location.pathname.slice('{PANEL}'.length)}},
+}}, location.origin);
+addEventListener('message', event => {{
+  if (event.source !== frame.contentWindow || event.origin !== location.origin) return;
+  const {{type, path, options}} = event.data;
+  if (type === 'home-assistant/navigate') {{
+    history[options?.replace ? 'replaceState' : 'pushState'](options?.data, '', path);
+    notify();
+  }}
+  if (type === 'home-assistant/subscribe-properties') notify();
+}});
+addEventListener('popstate', notify);
+</script>""",
+        )
+
+    async def ingress(request: web.Request) -> web.Response:
+        tail = request.path.removeprefix(INGRESS) or "/"
+        headers = {"X-Ingress-Path": INGRESS, "X-Remote-User-Id": "fictional-admin"}
+        async with property_backend.session.get(
+            property_backend.ingress_origin + tail,
+            params=request.query,
+            headers=headers,
+        ) as upstream:
+            return web.Response(
+                status=upstream.status,
+                body=await upstream.read(),
+                headers={
+                    name: upstream.headers[name]
+                    for name in ("Content-Type", "Content-Security-Policy")
+                    if name in upstream.headers
+                },
+            )
+
+    async def legacy(request: web.Request) -> web.Response:
+        path = "/" + request.match_info["tail"]
+        shell_exists = "standalone" not in request.query
+        panels = (
+            {
+                PANEL[1:]: {
+                    "url_path": PANEL[1:],
+                    "component_name": "app",
+                    "config": {"addon": PANEL[1:]},
+                }
+            }
+            if shell_exists
+            else {}
+        )
+        return web.Response(
+            content_type="text/html",
+            text=f"""<!doctype html><home-assistant></home-assistant>
+<property-mail-review></property-mail-review>
+<script type="module">
+import '/property-review-assets/mail-review.js';
+const root = document.querySelector('home-assistant');
+root.hass = {{user: {{is_admin: true}}, panels: {json.dumps(panels)},
+  fetchWithAuth: (path, options) => fetch(path, options)}};
+const review = document.querySelector('property-mail-review');
+review.hass = root.hass;
+review.route = {{path: {json.dumps(path)}}};
+</script>""",
+        )
+
+    async def kit(_: web.Request) -> web.Response:
+        async with property_backend.session.get(
+            property_backend.ingress_origin + "/kit.js"
+        ) as response:
+            return web.Response(
+                body=await response.read(), content_type="text/javascript"
+            )
+
     app.router.add_get("/", host)
+    app.router.add_get(PANEL, sidebar)
+    app.router.add_get(PANEL + "/{tail:.*}", sidebar)
+    app.router.add_get(INGRESS + "/{tail:.*}", ingress)
+    app.router.add_get("/property-mail-review/{tail:.*}", legacy)
     app.router.add_get("/api/ha_mail/v1/instances/{path:.*}", mail)
     app.router.add_post("/api/property/v1/{path:.*}", property_request)
     app.router.add_static("/assets/", ASSETS)
+    app.router.add_get("/property-review-assets/kit.js", kit)
+    app.router.add_static("/property-review-assets/", ASSETS)
     async with TestServer(app) as server:
         yield str(server.make_url("/"))
 
@@ -137,3 +234,107 @@ async def test_review_through_original_scan_preview_apply_and_replay(
             ).to_be_visible()
             await page.get_by_role("button", name="Add reviewed bill").click()
             await expect(page.get_by_text("Bill added to Property.")).to_be_visible()
+
+
+@pytest.mark.parametrize("width", [390, 1180])
+async def test_recorded_mail_evidence_stays_in_property_on_reload_and_back(
+    page: Page, mail_panel: str, width: int
+) -> None:
+    await page.set_viewport_size({"width": width, "height": 880})
+    await page.goto(mail_panel)
+    await page.get_by_role("button", name="Preview notice").click()
+    await page.get_by_role("button", name="Add reviewed bill").click()
+    await expect(page.get_by_text("Bill added to Property.")).to_be_visible()
+
+    await page.goto(mail_panel.rstrip("/") + PANEL)
+    app = page.frame_locator('iframe[title="Property app"]')
+    await app.get_by_role("link", name="Bills", exact=True).click()
+    await app.get_by_role("button", name=re.compile(r"^View bill")).first.click()
+    bill = app.get_by_role("dialog")
+    await expect(bill).to_be_visible()
+    await expect(page).to_have_url(re.compile(r"/bills/bill/[^/]+$"))
+    previous = page.url
+    source = bill.get_by_role("link", name="View original Mail scan")
+    await expect(source).to_have_attribute(
+        "href", re.compile(PANEL + "/mail-review" + REFERENCE + r"/7/[a-f0-9]{64}$")
+    )
+    await source.click()
+    await expect(bill).to_be_hidden()
+    await expect(app.get_by_role("heading", name="Original Mail scan")).to_be_visible()
+    assert len(page.context.pages) == 1
+    assert await app.locator("body").evaluate("body => body.scrollWidth <= innerWidth")
+    await expect(app.get_by_role("button", name="Add reviewed bill")).to_have_count(0)
+    document_url = page.url
+    await app.get_by_role("button", name="View original PDF").click()
+    await expect(app.locator('iframe[title="Original scanned bill"]')).to_be_visible()
+    await expect(app.get_by_role("link", name="Open PDF in a new tab")).to_be_visible()
+    await page.reload()
+    await expect(app.get_by_role("button", name="View original PDF")).to_be_visible()
+    await expect(page).to_have_url(document_url)
+    await page.go_back()
+    await expect(page).to_have_url(previous)
+    await expect(bill).to_be_visible()
+    await page.go_forward()
+    await expect(page).to_have_url(document_url)
+    await expect(app.get_by_role("button", name="View original PDF")).to_be_visible()
+
+
+async def test_incoming_mail_review_keeps_editable_preview_in_property(
+    page: Page, mail_panel: str
+) -> None:
+    review_url = mail_panel.rstrip("/") + PANEL + "/mail-review" + REFERENCE
+    await page.goto(review_url)
+    app = page.frame_locator('iframe[title="Property app"]')
+    await expect(app.get_by_role("heading", name="Review tax notice")).to_be_visible()
+    await expect(
+        app.get_by_role("heading", name="Printed bill details")
+    ).to_be_visible()
+    await app.get_by_label("Notice date").fill("2026-07-04")
+    await expect(page).to_have_url(review_url)
+    await page.reload()
+    await expect(app.get_by_label("Notice date")).to_have_value("2026-07-03")
+    await app.get_by_role("button", name="Preview notice").click()
+    await expect(
+        app.get_by_role("heading", name="Confirm supplemental bill")
+    ).to_be_visible()
+
+
+async def test_legacy_mail_review_migrates_only_with_a_registered_property_app(
+    page: Page, mail_panel: str
+) -> None:
+    base = mail_panel.rstrip("/")
+    legacy = base + "/property-mail-review" + REFERENCE
+    await page.goto(legacy + "/")
+    await expect(page).to_have_url(base + PANEL + "/mail-review" + REFERENCE)
+    await page.reload()
+    app = page.frame_locator('iframe[title="Property app"]')
+    await expect(
+        app.get_by_role("heading", name="Printed bill details")
+    ).to_be_visible()
+
+    await page.goto(legacy + "?standalone=1")
+    await expect(page).to_have_url(legacy + "?standalone=1")
+    await expect(
+        page.get_by_role("heading", name="Printed bill details")
+    ).to_be_visible()
+
+
+@pytest.mark.parametrize(
+    ("revision", "warning"),
+    [(6, "newer version of this item"), (7, "scan text changed")],
+)
+async def test_unverified_original_cannot_expose_mail_documents(
+    page: Page, mail_panel: str, revision: int, warning: str
+) -> None:
+    await page.goto(
+        mail_panel.rstrip("/")
+        + PANEL
+        + "/mail-review"
+        + REFERENCE
+        + f"/{revision}/"
+        + "0" * 64
+    )
+    app = page.frame_locator('iframe[title="Property app"]')
+    await expect(app.get_by_text(warning, exact=False)).to_be_visible()
+    await expect(app.get_by_role("button", name="View original PDF")).to_have_count(0)
+    await expect(app.get_by_text("Read scanned text", exact=True)).to_have_count(0)

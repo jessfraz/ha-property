@@ -1,6 +1,9 @@
 :host { display: block; min-height: 100dvh; height: 100%; overflow: auto; box-sizing: border-box; color: var(--primary-text-color, #202123); background: var(--primary-background-color, #f6f7f8); font: 1rem/1.5 var(--ha-font-family-body, system-ui, sans-serif); color-scheme: light dark; }
 *, *::before, *::after { box-sizing: border-box; }
 main { max-width: 54rem; margin: auto; padding: clamp(1rem, 4vw, 2.5rem); }
+:host([in-property]) { min-height: 0; height: auto; overflow: visible; color: inherit; background: transparent; font: inherit; }
+:host([in-property]) main { max-width: none; padding: 0; }
+:host([in-property]) h1 { display: none; }
 h1 { margin: 0 0 1.2rem; font-size: clamp(1.65rem, 3vw, 2.2rem); line-height: 1.15; }
 h2, legend { font-weight: 650; } h2 { margin: 0; font-size: 1.3rem; } h3 { font-size: 1rem; margin: 0; }
 section { margin-block: 1rem; } section:empty { display: none; }
@@ -24,5 +27,6 @@ button + button { margin-inline-start: .5rem; } a { color: var(--primary-color, 
 
 iframe { width: 100%; height: min(60vh, 45rem); margin-block-start: 1rem; border: 1px solid var(--divider-color, GrayText); border-radius: .5rem; }
 @media (min-width: 65rem) { :host([show-source]) main { max-width: 86rem; display: grid; grid-template-columns: 1fr 1fr; gap: 0 1rem; align-items: start; } :host([show-source]) h1, :host([show-source]) [role=status] { grid-column: 1/-1; } :host([show-source]) fieldset { grid-template-columns: 1fr; } }
+:host([source-only]) main { display: block; }
 
 label small { font-size: .8125rem; color: var(--secondary-text-color, GrayText); font-weight: normal; }

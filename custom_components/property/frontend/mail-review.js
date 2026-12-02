@@ -1,7 +1,7 @@
 // Home Assistant supplies the current user's authenticated transport to custom
 // panels. All private reads and writes still go through the two admin bridges.
 const panelName = 'property-mail-review';
-const routePattern = /^\/([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})\/([a-zA-Z0-9_-]{1,200})(?:\/([1-9][0-9]*)\/([a-f0-9]{64}))?\/?$/;
+const routePattern = /^\/([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})\/([a-zA-Z0-9_-]{1,200})(?:\/([1-9][0-9]{0,18})\/([a-f0-9]{64}))?\/?$/;
 const dollars = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
 const calendarDate = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'UTC' });
 const dateLabel = value => calendarDate.format(new Date(`${value}T12:00:00Z`));
@@ -70,6 +70,7 @@ class PropertyMailReview extends HTMLElement {
     this.#controller?.abort(); this.#controller = undefined;
     if (this.#pdf) URL.revokeObjectURL(this.#pdf);
     this.#pdf = undefined; this.#loaded = undefined; this.removeAttribute('show-source');
+    this.removeAttribute('source-only');
     this.#source.replaceChildren(); this.#body.replaceChildren(); this.#status.textContent = '';
   }
 
@@ -81,8 +82,20 @@ class PropertyMailReview extends HTMLElement {
     this.#controller = new AbortController();
     const [, instance_id, item_id, revision, expected_ocr_sha256] = match;
     const signal = this.#controller.signal;
+    this.toggleAttribute('source-only', Boolean(revision));
     this.#status.textContent = 'Opening the selected Mail scan…';
-    this.#load({ instance_id, item_id, revision, expected_ocr_sha256 }, signal).catch(error => this.#error(error, signal));
+    this.#open({ instance_id, item_id, revision, expected_ocr_sha256 }, signal).catch(error => this.#error(error, signal));
+  }
+
+  async #open(reference, signal) {
+    if (!this.hasAttribute('in-property') && location.pathname.startsWith('/property-mail-review/')) {
+      const kit = await import('./kit.js').catch(() => null);
+      signal.throwIfAborted();
+      const host = kit?.homeAssistantReviewHost?.();
+      const url = host?.panelUrl('property', `/mail-review${this.#path.replace(/\/$/, '')}`);
+      if (url && host.navigate(url, { replace: true })) return;
+    }
+    await this.#load(reference, signal);
   }
 
   #error(error, signal) {
@@ -112,25 +125,26 @@ class PropertyMailReview extends HTMLElement {
     if (reference.expected_ocr_sha256 && !item.has_ocr) throw new Error('The reviewed scan text is no longer available in Mail.');
     const review = item.has_ocr ? await this.#review(scan, null, signal) : undefined;
     if (review?.state === 'source_changed') throw new Error('Mail’s scan text changed since this notice was reviewed. The recorded source cannot be verified.');
+    const documents = `${base}/revisions/${item.revision}`;
     const source = el('div', undefined, 'source');
     source.append(el('strong', 'Original Mail scan'), el('span', item.sender || 'Sender unavailable'));
     const pdf = button('View original PDF', async () => {
       pdf.disabled = true;
       try {
-        const blob = await this.#request(`${base}/pdf`, signal, { raw: true });
+        const blob = await this.#request(`${documents}/pdf`, signal, { raw: true });
         if (blob.type !== 'application/pdf') throw new Error('Mail did not return a PDF.');
         this.#pdf = URL.createObjectURL(blob);
-        const link = el('a', 'View original PDF ↗');
+        const link = el('a', 'Open PDF in a new tab ↗');
         link.href = this.#pdf; link.target = '_blank'; link.rel = 'noopener noreferrer';
         const viewer = el('iframe'); viewer.title = 'Original scanned bill'; viewer.src = this.#pdf;
         this.#source.append(viewer); this.setAttribute('show-source', '');
-        link.textContent = 'Open PDF in a new tab ↗'; pdf.replaceWith(link); link.focus();
+        pdf.replaceWith(link); link.focus();
       } catch (error) { this.#error(error, signal); pdf.disabled = false; }
     }, true);
     source.append(pdf); this.#source.replaceChildren(source);
     if (!review) { this.#status.textContent = 'Text recognition is unavailable. The original PDF is available above.'; return; }
     this.#status.textContent = '';
-    if (review.state === 'unrecognized' || review.state === 'parcel_mismatch') {
+    if (!reference.revision && (review.state === 'unrecognized' || review.state === 'parcel_mismatch')) {
       this.#status.textContent = review.state === 'parcel_mismatch' ? 'This notice belongs to a different parcel. It stays in Mail.' : 'This scan does not identify one Los Angeles County supplemental bill. It stays in Mail.';
       return;
     }
@@ -139,7 +153,7 @@ class PropertyMailReview extends HTMLElement {
     details.addEventListener('toggle', async () => {
       if (!details.open || details.querySelector('pre')) return;
       const text = el('pre', 'Loading scanned text…'); details.append(text);
-      try { const ocr = await this.#request(`${base}/ocr`, signal); text.textContent = ocr.pages.join('\n\n'); }
+      try { const ocr = await this.#request(`${documents}/ocr`, signal); text.textContent = ocr.pages.join('\n\n'); }
       catch (error) { text.remove(); this.#error(error, signal); }
     });
     this.#source.append(details);
@@ -149,7 +163,7 @@ class PropertyMailReview extends HTMLElement {
         throw new Error('Mail updated this scan. Reopen it to check the current document.');
       }
     };
-    this.#form(scan, review, verifySource, signal);
+    if (!reference.revision) this.#form(scan, review, verifySource, signal);
   }
   #review(scan, confirmed, signal) {
     return this.#request('property/v1/imports/mail-notice-review', signal, { body: { scan, confirmed } });
@@ -215,6 +229,7 @@ class PropertyMailReview extends HTMLElement {
           await verifySource();
           const receipt = await this.#request('property/v1/imports', signal, { headers: { 'If-Match': `"${preview.revision}"` }, body: { preview, if_match: preview.revision, idempotency_key } });
           this.#status.textContent = receipt.added === 1 ? 'Bill added to Property.' : 'This bill is already recorded.';
+          this.dispatchEvent(new Event('property-mail-review-recorded', { bubbles: true }));
           apply.remove(); back.remove(); heading.textContent = 'Recorded in Property'; heading.focus();
         } catch (error) { this.#error(error, signal); apply.disabled = false; back.disabled = false; }
       }); parts.push(apply);
