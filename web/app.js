@@ -1,4 +1,4 @@
-import { createAppNavigation, isPlainNavigationClick, mountAppShell, setButtonBusy, setNotice } from './kit.js';
+import { createAppNavigation, homeAssistantReviewHost, isPlainNavigationClick, mountAppShell, setButtonBusy, setNotice } from './kit.js';
 
 /** @param {string} id */
 function element(id) {
@@ -472,14 +472,27 @@ function evidenceItem(evidence, kind = '') {
   item.append(node('strong', evidence.document), node('p', `${label(evidence.source)} · observed ${date(evidence.observed_at, true)}`), node('p', `Effective ${date(evidence.effective_at, true)}`, 'muted'));
   if (evidence.url) {
     try {
-      const isMail = evidence.source === 'owner_document' && /^\/property-mail-review\/[a-f0-9-]{36}\/[A-Za-z0-9_-]{1,200}\/[1-9][0-9]*\/[a-f0-9]{64}$/.test(evidence.url);
-      if (isMail && !location.pathname.startsWith('/api/hassio_ingress/')) {
-        item.append(node('p', 'Open this evidence from the Property app in Home Assistant to view the original Mail scan.', 'muted'));
+      const mail = evidence.source === 'owner_document' && evidence.url.startsWith('/property-mail-review/')
+        ? parseMailReference(evidence.url.slice('/property-mail-review'.length)) : null;
+      if (mail?.revision) {
+        if (!navigation.prefix || !homeAssistantReviewHost()) {
+          item.append(node('p', 'Open this evidence from the Property app in Home Assistant to view the original Mail scan.', 'muted'));
+          return item;
+        }
+        const route = { view: 'mail-review', mail };
+        const link = node('a', 'View original Mail scan');
+        link.href = navigation.url(route);
+        link.addEventListener('click', event => {
+          if (!isPlainNavigationClick(event)) return;
+          event.preventDefault();
+          navigation.go(route);
+        });
+        item.append(link);
         return item;
       }
-      const destination = isMail ? new URL(evidence.url, location.origin) : new URL(evidence.url);
+      const destination = new URL(evidence.url);
       if (['https:', 'http:'].includes(destination.protocol) && !destination.username && !destination.password) {
-        const link = node('a', isMail ? 'View original Mail scan ↗' : 'Open evidence source ↗');
+        const link = node('a', 'Open evidence source ↗');
         link.href = destination.href;
         link.target = '_blank';
         link.rel = 'noopener noreferrer';
@@ -654,10 +667,23 @@ function countyToday() {
 
 const viewTitles = { overview: 'Overview', bills: 'Bills', assessments: 'Assessments', property: 'Property' };
 const billId = /^[a-f0-9]{64}$/;
+const mailReference = /^\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\/([A-Za-z0-9_-]{1,200})(?:\/([1-9][0-9]{0,18})\/([a-f0-9]{64}))?$/;
 let activeRoute = { view: 'overview' };
 let modalOpener = null;
+let mountedMailPath = null;
+
+function parseMailReference(path) {
+  const match = mailReference.exec(path);
+  if (!match) return null;
+  const [, instance, item, revision] = match;
+  return { path, instance, item, revision };
+}
 
 function parseRoute(path) {
+  if (path.startsWith('/mail-review/')) {
+    const mail = parseMailReference(path.slice('/mail-review'.length));
+    return mail ? { view: 'mail-review', mail } : null;
+  }
   const [view = 'overview', dialog, id, ...rest] = path === '/' ? [] : path.slice(1).split('/');
   if (!Object.hasOwn(viewTitles, view) || rest.length) return null;
   if (!dialog && !id) return { view };
@@ -667,6 +693,7 @@ function parseRoute(path) {
 }
 
 function formatRoute(route) {
+  if (route.mail) return `/mail-review${route.mail.path}`;
   if (!route.dialog) return route.view === 'overview' ? '/' : `/${route.view}`;
   return `/${route.view}/${route.dialog}${route.id ? `/${route.id}` : ''}`;
 }
@@ -686,6 +713,53 @@ function updateRouteLinks() {
   document.querySelector('.wordmark').href = navigation.url({ view: 'overview' });
 }
 
+async function openMailReview(mail) {
+  const host = element('mail-review-view');
+  const path = mail?.path ?? null;
+  if (path && path === mountedMailPath) return;
+  mountedMailPath = path;
+  host.replaceChildren();
+  if (!mail) return;
+  const status = node('p', 'Opening the selected Mail scan…', 'muted');
+  status.setAttribute('role', 'status');
+  host.append(status);
+  if (!navigation.prefix || !homeAssistantReviewHost()) {
+    mountedMailPath = null;
+    status.textContent = 'Open this review from the Property app in Home Assistant.';
+    return;
+  }
+  try {
+    await import(new URL('/property-review-assets/mail-review.js', location.origin));
+    if (!status.isConnected) return;
+    const component = document.createElement('property-mail-review');
+    component.setAttribute('in-property', '');
+    const item = `/api/ha_mail/v1/instances/${mail.instance}/items/${mail.item}`;
+    const revisions = `${item}/revisions/`;
+    component.hass = {
+      fetchWithAuth(path, options) {
+        const transport = homeAssistantReviewHost();
+        const method = options?.method || 'GET';
+        const file = path.startsWith(revisions) ? path.slice(revisions.length) : '';
+        const allowedRead = method === 'GET' && (path === item || (
+          /^[1-9][0-9]{0,18}\/(pdf|ocr)$/.test(file) &&
+          (!mail.revision || file.startsWith(`${mail.revision}/`))));
+        const allowedReview = method === 'POST' && (
+          path === '/api/property/v1/imports/mail-notice-review' ||
+          (!mail.revision && path === '/api/property/v1/imports'));
+        if (!transport || (!allowedRead && !allowedReview)) throw new Error('The Home Assistant Mail review is unavailable.');
+        return transport.fetchWithAuth(path, options);
+      },
+    };
+    component.route = { path };
+    host.replaceChildren(component);
+  } catch {
+    if (status.isConnected) {
+      mountedMailPath = null;
+      status.textContent = 'The Mail review is unavailable. Check the Property integration in Home Assistant.';
+    }
+  }
+}
+
 function renderRoute(route, opener) {
   const previous = activeRoute;
   activeRoute = route;
@@ -694,7 +768,9 @@ function renderRoute(route, opener) {
     else link.removeAttribute('aria-current');
   }
   for (const view of Object.keys(viewTitles)) element(`${view}-view`).hidden = view !== route.view;
-  element('view-title').textContent = viewTitles[route.view];
+  element('mail-review-view').hidden = !route.mail;
+  element('view-title').textContent = route.mail
+    ? route.mail.revision ? 'Original Mail scan' : 'Review tax notice' : viewTitles[route.view];
   updateImportEmphasis();
   if (!current) return;
 
@@ -702,6 +778,8 @@ function renderRoute(route, opener) {
   const importDialog = element('import-dialog');
   if (route.dialog !== 'bill' && billDialog.open) billDialog.close();
   if (route.dialog !== 'import' && importDialog.open) importDialog.close();
+  void openMailReview(route.mail);
+  if (route.mail && previous.mail?.path !== route.mail.path) element('view-title').focus();
   if (!route.dialog && previous.dialog) {
     const fallback = document.querySelector('[data-view][aria-current="page"]');
     (modalOpener?.isConnected && modalOpener.getClientRects().length ? modalOpener : fallback)?.focus();
@@ -1201,6 +1279,7 @@ window.addEventListener('pagehide', () => {
   pageActive = false;
   lookupController?.abort();
   syncController?.abort();
+  void openMailReview(null);
 });
 window.addEventListener('pageshow', () => { pageActive = true; updateSyncButton(); });
 
@@ -1210,6 +1289,7 @@ element('login').addEventListener('submit', event => {
   refresh();
 });
 refreshButton.addEventListener('click', refresh);
+element('mail-review-view').addEventListener('property-mail-review-recorded', refresh);
 importButton.addEventListener('click', openImport);
 element('overview-coverage').addEventListener('click', () => {
   selectView('property');

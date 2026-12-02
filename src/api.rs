@@ -280,7 +280,7 @@ fn authenticate(
 fn asset(content: String, mime: &'static str) -> Result<Response<Body>, HttpError> {
     Response::builder().header("content-type", mime).header("cache-control", "no-store")
         .header("x-content-type-options", "nosniff").header("referrer-policy", "no-referrer")
-        .header("content-security-policy", "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'")
+        .header("content-security-policy", "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-src blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'")
         .body(Body::from(content)).map_err(|_| HttpError::for_internal_error("response unavailable".into()))
 }
 /// Open the property ledger dashboard.
