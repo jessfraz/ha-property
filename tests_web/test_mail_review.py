@@ -148,7 +148,7 @@ addEventListener('popstate', notify);
             )
 
     async def legacy(request: web.Request) -> web.Response:
-        path = "/" + request.match_info["tail"]
+        path = REFERENCE + "/" if request.path.endswith("/") else REFERENCE
         shell_exists = "standalone" not in request.query
         panels = (
             {
