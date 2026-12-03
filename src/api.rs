@@ -278,7 +278,15 @@ fn authenticate(
     ))
 }
 fn asset(content: String, mime: &'static str) -> Result<Response<Body>, HttpError> {
-    Response::builder().header("content-type", mime).header("cache-control", "no-store")
+    asset_with_cache(content, mime, "no-store")
+}
+
+fn asset_with_cache(
+    content: String,
+    mime: &'static str,
+    cache_control: &'static str,
+) -> Result<Response<Body>, HttpError> {
+    Response::builder().header("content-type", mime).header("cache-control", cache_control)
         .header("x-content-type-options", "nosniff").header("referrer-policy", "no-referrer")
         .header("content-security-policy", "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-src blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'")
         .body(Body::from(content)).map_err(|_| HttpError::for_internal_error("response unavailable".into()))
@@ -307,7 +315,7 @@ async fn index(request: RequestContext<Arc<Context>>) -> Result<Response<Body>, 
         ));
     }
     asset(
-        include_str!("../web/index.html").replace(
+        ha_app_ui::version_asset_links(include_str!("../web/index.html")).replace(
             "__PROPERTY_BASE__",
             &format!("{}/", base.trim_end_matches('/')),
         ),
@@ -318,7 +326,7 @@ async fn index(request: RequestContext<Arc<Context>>) -> Result<Response<Body>, 
 async fn app_js(request: RequestContext<Arc<Context>>) -> Result<Response<Body>, HttpError> {
     ingress_access(&request)?;
     asset(
-        include_str!("../web/app.js").into(),
+        ha_app_ui::version_asset_links(include_str!("../web/app.js")),
         "text/javascript; charset=utf-8",
     )
 }
@@ -333,12 +341,20 @@ async fn app_css(request: RequestContext<Arc<Context>>) -> Result<Response<Body>
 #[endpoint {method=GET,path="/kit.js",tags=["web"]}]
 async fn kit_js(request: RequestContext<Arc<Context>>) -> Result<Response<Body>, HttpError> {
     ingress_access(&request)?;
-    asset(ha_app_ui::SCRIPT.into(), "text/javascript; charset=utf-8")
+    asset_with_cache(
+        ha_app_ui::SCRIPT.into(),
+        "text/javascript; charset=utf-8",
+        ha_app_ui::asset_cache_control(request.request.uri().query()),
+    )
 }
 #[endpoint {method=GET,path="/kit.css",tags=["web"]}]
 async fn kit_css(request: RequestContext<Arc<Context>>) -> Result<Response<Body>, HttpError> {
     ingress_access(&request)?;
-    asset(ha_app_ui::STYLESHEET.into(), "text/css; charset=utf-8")
+    asset_with_cache(
+        ha_app_ui::STYLESHEET.into(),
+        "text/css; charset=utf-8",
+        ha_app_ui::asset_cache_control(request.request.uri().query()),
+    )
 }
 /// Check database readiness without exposing tax evidence or credentials.
 #[endpoint {method=GET,path="/health",tags=["system"]}]
