@@ -1,7 +1,7 @@
 FROM rust:1.99.1-bookworm AS build
 RUN apt-get update && apt-get install --no-install-recommends -y cmake pkg-config && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
-COPY Cargo.toml Cargo.lock ./
+COPY Cargo.toml Cargo.lock build.rs ./
 COPY src ./src
 COPY migrations ./migrations
 COPY sync_migrations ./sync_migrations

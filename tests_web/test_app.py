@@ -44,7 +44,7 @@ async def test_bookmarked_bill_uses_its_opaque_id_and_restores_after_reload(
     await login(page, property_backend)
     await page.get_by_role("link", name="Bills", exact=True).click()
     await page.get_by_role(
-        "button", name="View bill FY 2030 · ANNUAL · version 1"
+        "link", name="View bill FY 2030 · ANNUAL · version 1"
     ).click()
     dialog = page.get_by_role("dialog", name="Annual bill")
     await expect(dialog).to_be_visible()
@@ -98,7 +98,7 @@ async def test_empty_setup_then_reviewed_import_updates_all_views(
     ).to_have_count(2)
     missing = page.get_by_role("region", name="Missing notices", exact=True)
     await expect(missing).to_contain_text("FY 2030 · MISSING")
-    await missing.get_by_role("button", name="View bill").click()
+    await missing.get_by_role("link", name="View bill").click()
     await expect(
         page.get_by_role("dialog", name="Bill awaiting notice")
     ).to_contain_text("FY 2030 · MISSING · version 1")
@@ -126,7 +126,7 @@ async def test_empty_setup_then_reviewed_import_updates_all_views(
         page.get_by_role("heading", name="Bill awaiting notice", exact=True)
     ).to_be_visible()
     await page.get_by_role(
-        "button", name="View bill FY 2030 · ANNUAL · version 1"
+        "link", name="View bill FY 2030 · ANNUAL · version 1"
     ).click()
     dialog = page.get_by_role("dialog", name="Annual bill", exact=True)
     await expect(
@@ -234,7 +234,7 @@ async def test_unknown_balance_and_missing_notice_are_not_zero_or_paid(
         page.locator("#bills").get_by_role("heading", name="Bill awaiting notice")
     ).to_have_count(2)
     await page.get_by_role(
-        "button", name="View bill FY 2030 · ANNUAL · version 1"
+        "link", name="View bill FY 2030 · ANNUAL · version 1"
     ).click()
     await expect(
         page.get_by_role("dialog", name="Bill awaiting notice")
@@ -430,7 +430,7 @@ async def test_responsive_navigation_keyboard_and_dialog_focus(
     await expect(
         page.get_by_role("heading", name="Bills", exact=True).first
     ).to_be_visible()
-    detail = page.get_by_role("button", name="View bill FY 2030 · ANNUAL · version 1")
+    detail = page.get_by_role("link", name="View bill FY 2030 · ANNUAL · version 1")
     await detail.focus()
     await page.keyboard.press("Enter")
     await expect(page.get_by_role("dialog", name="Annual bill")).to_be_visible()
