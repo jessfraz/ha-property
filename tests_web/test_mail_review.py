@@ -365,6 +365,8 @@ async def test_dark_review_has_one_main_and_readable_installments(
 async def test_legacy_mail_review_migrates_only_with_a_registered_property_app(
     page: Page, mail_panel: str
 ) -> None:
+    # A review must expose the right heading while its shadow stylesheet loads.
+    await page.route("**/mail-review.css", lambda route: route.abort())
     base = mail_panel.rstrip("/")
     legacy = base + "/property-mail-review" + REFERENCE
     await page.goto(legacy + "/")
@@ -375,11 +377,16 @@ async def test_legacy_mail_review_migrates_only_with_a_registered_property_app(
         app.get_by_role("heading", name="Printed bill details")
     ).to_be_visible()
 
+    await expect(app.get_by_role("heading", level=1)).to_have_count(1)
+    await expect(app.get_by_role("heading", name="Review tax notice")).to_be_visible()
+
     await page.goto(legacy + "?standalone=1")
     await expect(page).to_have_url(legacy + "?standalone=1")
     await expect(
         page.get_by_role("heading", name="Printed bill details")
     ).to_be_visible()
+    await expect(page.get_by_role("heading", level=1)).to_have_count(1)
+    await expect(page.get_by_role("heading", name="Review tax notice")).to_be_visible()
 
 
 @pytest.mark.parametrize(

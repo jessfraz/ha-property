@@ -11,7 +11,6 @@ main { max-width: 54rem; margin: auto; padding: clamp(1rem, 4vw, 2.5rem); }
   min-height: 0; height: auto; overflow: visible; color: inherit; background: transparent; font: inherit;
 }
 :host([in-property]) main { max-width: none; padding: 0; }
-:host([in-property]) h1 { display: none; }
 h1 { margin: 0 0 1.2rem; font-size: clamp(1.65rem, 3vw, 2.2rem); line-height: 1.15; }
 h2, legend { font-weight: 650; } h2 { margin: 0; font-size: 1.3rem; } h3 { font-size: 1rem; margin: 0; }
 section { margin-block: 1rem; } section:empty { display: none; }
