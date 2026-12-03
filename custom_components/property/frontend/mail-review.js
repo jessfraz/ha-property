@@ -67,7 +67,9 @@ class PropertyMailReview extends HTMLElement {
   set hass(value) { this.#hass = value; this.#start(); }
   set route(value) { this.#path = value?.path; this.#start(); }
   connectedCallback() {
-    if (this.hasAttribute('in-property')) this.#main.setAttribute('role', 'presentation');
+    const embedded = this.hasAttribute('in-property');
+    this.#title.hidden = embedded;
+    if (embedded) this.#main.setAttribute('role', 'presentation');
     else this.#main.removeAttribute('role');
     this.#start();
   }
