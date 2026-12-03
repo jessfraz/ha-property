@@ -4,6 +4,7 @@ use std::collections::BTreeSet;
 
 use chrono::{DateTime, NaiveDate, NaiveDateTime, TimeZone, Utc};
 use chrono_tz::America::Los_Angeles;
+use ha_mail_reference::ScanReference;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -14,16 +15,16 @@ use crate::{
     store::{Preview, build_preview},
     tax::ledger::{
         BalanceScope, BillIdentity, BillKind, CountyFips, Evidence, ImportInput, Installment,
-        Notice, Observation, ObservationData, Snapshot, SourceKind, TaxError, valid_mail_item,
+        Notice, Observation, ObservationData, Snapshot, SourceKind, TaxError,
     },
 };
 
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MailScan {
-    pub instance_id: Uuid,
-    pub item_id: String,
-    pub revision: i64,
+    /// Existing Property evidence accepts any UUID, including nil in older imports.
+    #[serde(flatten)]
+    pub source: ScanReference<Uuid>,
     pub expected_ocr_sha256: Option<String>,
     pub pages: Vec<String>,
 }
@@ -315,11 +316,7 @@ pub fn review(
     now: DateTime<Utc>,
 ) -> Result<MailReview, TaxError> {
     let MailReviewRequest { scan, confirmed } = request;
-    if scan.revision < 1
-        || !valid_mail_item(&scan.item_id)
-        || scan.pages.len() > 256
-        || scan.pages.iter().map(String::len).sum::<usize>() > 1024 * 1024
-    {
+    if scan.pages.len() > 256 || scan.pages.iter().map(String::len).sum::<usize>() > 1024 * 1024 {
         return Err(TaxError::Invalid(
             "mail scan reference or OCR exceeds review limits",
         ));
@@ -399,10 +396,10 @@ pub fn review(
     let (effective_at, installments) = terms.ledger_terms(now)?;
     let path = format!(
         "/property-mail-review/{}/{}",
-        scan.instance_id, scan.item_id
+        scan.source.instance_id, scan.source.item_id
     );
     let key = hex::encode(Sha256::digest(path.as_bytes()));
-    let pinned_path = format!("{path}/{}/{}", scan.revision, bill.ocr_sha256);
+    let pinned_path = format!("{path}/{}/{}", scan.source.revision, bill.ocr_sha256);
     let observation_id = format!("mail-notice:{key}");
     let mut existing = None;
     for observation in &snapshot.observations {

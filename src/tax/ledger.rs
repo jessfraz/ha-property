@@ -556,21 +556,14 @@ pub(crate) fn valid_mail_path(path: &str) -> bool {
         return false;
     };
     uuid::Uuid::try_parse(instance).is_ok_and(|id| id.hyphenated().to_string() == instance)
-        && valid_mail_item(item)
-        && revision
-            .parse::<i64>()
-            .is_ok_and(|r| r > 0 && r.to_string() == revision)
+        && ha_mail_reference::MailItemId::is_valid(item)
+        && revision.parse::<i64>().is_ok_and(|r| {
+            ha_mail_reference::ScanRevision::try_from(r).is_ok() && r.to_string() == revision
+        })
         && digest.len() == 64
         && digest
             .bytes()
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-}
-
-pub(crate) fn valid_mail_item(item: &str) -> bool {
-    (1..=200).contains(&item.len())
-        && item
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
 }
 
 fn validate_evidence(evidence: &Evidence) -> Result<(), TaxError> {

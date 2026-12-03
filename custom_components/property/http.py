@@ -61,7 +61,7 @@ async def canonical_mail_review(hass: HomeAssistant, user: User, body: bytes) ->
         or not isinstance(scan["instance_id"], str)
         or not isinstance(scan["item_id"], str)
         or type(scan["revision"]) is not int
-        or scan["revision"] < 1
+        or not 0 < scan["revision"] < 2**63
         or (
             scan["expected_ocr_sha256"] is not None
             and (

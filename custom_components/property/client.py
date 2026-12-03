@@ -7,11 +7,9 @@ from aiohttp import ClientSession, ClientTimeout
 
 from ._app_kit.origin import InvalidBackendURL as InvalidBackendURL
 from ._app_kit.origin import normalize_backend_url as normalize_backend_url
+from ._app_kit.transport import ResponseTooLarge as ResponseTooLarge
+from ._app_kit.transport import read_bounded
 from .const import MAX_RESPONSE_BYTES, REQUEST_TIMEOUT_SECONDS
-
-
-class ResponseTooLarge(ValueError):
-    """The service exceeded the adapter response limit."""
 
 
 class InvalidCredential(ValueError):
@@ -80,15 +78,10 @@ class PropertyClient:
             allow_redirects=False,
             timeout=ClientTimeout(total=REQUEST_TIMEOUT_SECONDS),
         ) as response:
-            response_limit = MAX_RESPONSE_BYTES
-            payload = bytearray()
-            async for chunk in response.content.iter_chunked(16 * 1024):
-                payload.extend(chunk)
-                if len(payload) > response_limit:
-                    raise ResponseTooLarge
+            payload = await read_bounded(response.content, MAX_RESPONSE_BYTES)
             public_headers = {
                 header: response.headers[header]
                 for header in ("Content-Type", "ETag", "Retry-After", "Cache-Control")
                 if header in response.headers
             }
-            return BackendResponse(response.status, bytes(payload), public_headers)
+            return BackendResponse(response.status, payload, public_headers)

@@ -198,6 +198,10 @@ async def test_mail_review_uses_the_selected_scans_canonical_pages(
     }
     url = f"{PREFIX}/imports/mail-notice-review"
     response = await client.post(
+        url, json={"scan": {**ref, "revision": 2**63}, "confirmed": None}
+    )
+    assert response.status == 400
+    response = await client.post(
         url, json={"scan": {**ref, "pages": ["substitution"]}, "confirmed": None}
     )
     assert response.status == 400
