@@ -913,6 +913,10 @@
           }
         ]
       },
+      "MailItemId": {
+        "pattern": "^[A-Za-z0-9_-]{1,200}$",
+        "type": "string"
+      },
       "MailReview": {
         "oneOf": [
           {
@@ -1083,6 +1087,7 @@
       },
       "MailScan": {
         "additionalProperties": false,
+        "description": "Identifies a scan at a specific mailbox revision. New references require a non-nil UUID. Property uses the UUID specialization for its older evidence format.",
         "properties": {
           "expected_ocr_sha256": {
             "nullable": true,
@@ -1093,7 +1098,7 @@
             "type": "string"
           },
           "item_id": {
-            "type": "string"
+            "$ref": "#/components/schemas/MailItemId"
           },
           "pages": {
             "items": {
@@ -1102,8 +1107,7 @@
             "type": "array"
           },
           "revision": {
-            "format": "int64",
-            "type": "integer"
+            "$ref": "#/components/schemas/ScanRevision"
           }
         },
         "required": [
@@ -1730,6 +1734,12 @@
         ],
         "type": "object"
       },
+      "ScanRevision": {
+        "description": "Mail stores revisions as positive signed SQLite integers.",
+        "format": "int64",
+        "minimum": 1,
+        "type": "integer"
+      },
       "SourceKind": {
         "enum": [
           "county",
@@ -1830,7 +1840,7 @@
   "info": {
     "description": "Evidence-backed property tax ledger. Bearer authentication or trusted HA ingress. Imports require exact preview hash, If-Match revision and an idempotency key. No payment submission or mark-paid API.",
     "title": "Property API",
-    "version": "0.1.20"
+    "version": "0.1.21"
   },
   "openapi": "3.0.3",
   "paths": {

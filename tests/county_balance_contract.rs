@@ -202,6 +202,24 @@ async fn inquiry_preserves_valid_penalties_costs_and_partial_payment_balances() 
 
 // A scan can complete an already allocated bill. Preserve that version even
 // when the scanner supplies another source ID, and never create a second debt.
+#[test]
+fn original_flat_scan_contract_rejects_unknown_and_duplicate_fields() {
+    use property::county::los_angeles::mail_notice::MailScan;
+
+    let fields = r#""instance_id":"00000000-0000-0000-0000-000000000000","item_id":"archived","revision":7,"expected_ocr_sha256":null,"pages":[]"#;
+    let original = format!("{{{fields}}}");
+    let scan: MailScan = serde_json::from_str(&original).unwrap();
+    assert_eq!(serde_json::to_string(&scan).unwrap(), original);
+    for extra in [r#""other":null"#, r#""item_id":"changed""#] {
+        for json in [
+            format!("{{{fields},{extra}}}"),
+            format!("{{{extra},{fields}}}"),
+        ] {
+            assert!(serde_json::from_str::<MailScan>(&json).is_err());
+        }
+    }
+}
+
 #[tokio::test]
 async fn mail_review_is_parcel_bound_and_preserves_existing_payment_allocations() {
     use chrono_tz::America::Los_Angeles;
@@ -241,9 +259,11 @@ async fn mail_review_is_parcel_bound_and_preserves_existing_payment_allocations(
     };
     let request = |text: &str, confirmed: Option<PrintedTerms>| MailReviewRequest {
         scan: MailScan {
-            instance_id: uuid::Uuid::nil(),
-            item_id: "fixture-scan".into(),
-            revision: 7,
+            source: ha_mail_reference::ScanReference {
+                instance_id: uuid::Uuid::nil(),
+                item_id: "fixture-scan".to_owned().try_into().unwrap(),
+                revision: 7.try_into().unwrap(),
+            },
             expected_ocr_sha256: confirmed.as_ref().map(|_| {
                 use sha2::{Digest, Sha256};
                 hex::encode(Sha256::digest(serde_json::to_vec(&[text]).unwrap()))
@@ -351,6 +371,17 @@ async fn mail_review_is_parcel_bound_and_preserves_existing_payment_allocations(
         panic!("expected a reviewable new bill")
     };
     assert_eq!(preview.added, 1);
+    let observation = &preview.input.observations[0];
+    assert_eq!(
+        observation.id,
+        "mail-notice:3b8280a955d87b47342b41889a2c3f6bb0e07c932ff3833b30b5a20bf1b15563"
+    );
+    assert_eq!(
+        observation.evidence.url.as_deref(),
+        Some(
+            "/property-mail-review/00000000-0000-0000-0000-000000000000/fixture-scan/7/ebc3fac0f4ca48d294fc3c47227998ead29c1e57a9decbb352b7b77ff09563cc"
+        )
+    );
     let receipt = store
         .apply(ApplyRequest {
             if_match: preview.revision,
