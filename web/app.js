@@ -1,4 +1,4 @@
-import { createAppNavigation, dismissOnBackdrop, homeAssistantReviewHost, isPlainNavigationClick, mountAppShell, setButtonBusy, setNotice } from './kit.js';
+import { createAppNavigation, dismissOnBackdrop, homeAssistantReviewHost, isPlainNavigationClick, mountAppShell, setButtonBusy, setNotice } from './kit.js?v=__HA_KIT_ASSET_ID__';
 
 /** @param {string} id */
 function element(id) {
