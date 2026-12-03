@@ -267,8 +267,18 @@ async def test_recorded_mail_evidence_stays_in_property_on_reload_and_back(
     await expect(app.get_by_role("button", name="Add reviewed bill")).to_have_count(0)
     document_url = page.url
     await app.get_by_role("button", name="View original PDF").click()
-    await expect(app.locator('iframe[title="Original scanned bill"]')).to_be_visible()
-    await expect(app.get_by_role("link", name="Open PDF in a new tab")).to_be_visible()
+    original = app.get_by_role("link", name="Open PDF in a new tab")
+    await expect(original).to_be_visible()
+    blob_url = await original.get_attribute("href")
+    assert blob_url and blob_url.startswith("blob:")
+    document = await page.evaluate("async url => (await fetch(url)).text()", blob_url)
+    assert document.startswith("%PDF-")
+    viewer = app.locator('iframe[title="Original scanned bill"]')
+    if await page.evaluate("navigator.pdfViewerEnabled"):
+        await expect(viewer).to_be_visible()
+        await expect(viewer).to_have_attribute("src", blob_url)
+    else:
+        await expect(viewer).to_have_count(0)
     await page.reload()
     await expect(app.get_by_role("button", name="View original PDF")).to_be_visible()
     await expect(page).to_have_url(document_url)
