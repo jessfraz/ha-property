@@ -65,7 +65,8 @@ dd { margin: 0; font-size: 13px; overflow-wrap: anywhere; }
 #property-preview-content > p { overflow-wrap: anywhere; }
 .connection label { margin: 20px 0 12px; }
 #notice { margin: 0 0 24px; }
-dialog > p { margin-top: 0; }
+dialog > .dialog-body { padding-top: 16px; }
+dialog > .dialog-body > p:first-child { margin-top: 0; }
 dialog label { margin: 16px 0; }
 dialog textarea { display: block; width: 100%; resize: vertical; font-family: var(--mono); font-size: 12px; }
 dialog input[type="file"] { max-width: 100%; width: 100%; }

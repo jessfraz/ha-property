@@ -48,6 +48,9 @@ function dateField(label, name, type, hint) {
 class PropertyMailReview extends HTMLElement {
   #hass; #path; #loaded; #controller; #pdf;
   #source = el('section'); #body = el('section'); #status = el('p');
+  #main = el('main');
+  #title = el('h1', 'Review tax notice');
+  #retry = button('Retry', () => this.retry(), true);
 
   constructor() {
     super();
@@ -55,26 +58,38 @@ class PropertyMailReview extends HTMLElement {
     const css = el('link');
     css.rel = 'stylesheet';
     css.href = new URL('./mail-review.css', import.meta.url).href;
-    const main = el('main');
     this.#status.setAttribute('role', 'status');
     this.#status.setAttribute('aria-live', 'polite');
-    main.append(el('h1', 'Review tax notice'), this.#source, this.#body, this.#status);
-    root.append(css, main);
+    this.#retry.hidden = true;
+    this.#main.append(this.#title, this.#source, this.#body, this.#status, this.#retry);
+    root.append(css, this.#main);
   }
   set hass(value) { this.#hass = value; this.#start(); }
   set route(value) { this.#path = value?.path; this.#start(); }
-  connectedCallback() { this.#start(); }
+  connectedCallback() {
+    if (this.hasAttribute('in-property')) this.#main.setAttribute('role', 'presentation');
+    else this.#main.removeAttribute('role');
+    this.#start();
+  }
   disconnectedCallback() { this.#reset(); }
+
+  retry() {
+    if (this.#retry.hidden) return;
+    const focusSource = this.shadowRoot.activeElement === this.#retry;
+    this.#loaded = undefined;
+    this.#start(focusSource);
+  }
 
   #reset() {
     this.#controller?.abort(); this.#controller = undefined;
     if (this.#pdf) URL.revokeObjectURL(this.#pdf);
     this.#pdf = undefined; this.#loaded = undefined; this.removeAttribute('show-source');
     this.removeAttribute('source-only');
+    this.#retry.hidden = true;
     this.#source.replaceChildren(); this.#body.replaceChildren(); this.#status.textContent = '';
   }
 
-  #start() {
+  #start(focusSource = false) {
     if (!this.isConnected || !this.#hass || this.#path === undefined || this.#path === this.#loaded) return;
     this.#reset(); this.#loaded = this.#path;
     const match = routePattern.exec(this.#path);
@@ -83,8 +98,16 @@ class PropertyMailReview extends HTMLElement {
     const [, instance_id, item_id, revision, expected_ocr_sha256] = match;
     const signal = this.#controller.signal;
     this.toggleAttribute('source-only', Boolean(revision));
+    this.#title.textContent = revision ? 'Original Mail scan' : 'Review tax notice';
     this.#status.textContent = 'Opening the selected Mail scan…';
-    this.#open({ instance_id, item_id, revision, expected_ocr_sha256 }, signal).catch(error => this.#error(error, signal));
+    this.#open({ instance_id, item_id, revision, expected_ocr_sha256 }, signal).then(() => {
+      if (focusSource && !signal.aborted) this.#source.querySelector('button')?.focus();
+    }).catch(error => {
+      if (signal.aborted) return;
+      this.#error(error, signal);
+      this.#retry.hidden = false;
+      if (focusSource) this.#retry.focus();
+    });
   }
 
   async #open(reference, signal) {
