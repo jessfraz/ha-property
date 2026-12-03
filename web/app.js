@@ -1,4 +1,4 @@
-import { createAppNavigation, dismissOnBackdrop, homeAssistantReviewHost, isPlainNavigationClick, mountAppShell, setButtonBusy, setNotice } from './kit.js?v=__HA_KIT_ASSET_ID__';
+import { createAppNavigation, createMetricGroup, dismissOnBackdrop, homeAssistantReviewHost, isPlainNavigationClick, mountAppShell, setButtonBusy, setNotice } from './kit.js?v=__HA_KIT_ASSET_ID__';
 
 /** @param {string} id */
 function element(id) {
@@ -212,16 +212,9 @@ function empty(host, title, text) {
   return box;
 }
 
-/** @param {string} title @param {string} value @param {string} note */
-function metric(title, value, note) {
-  const card = node('div', '', 'metric');
-  card.append(node('p', title, 'metric-label'), node('p', value, 'metric-value'), node('p', note, 'metric-note'));
-  return card;
-}
-
 /** @param {HTMLElement} target @param {readonly (readonly [string, string])[]} rows */
 function facts(target, rows) {
-  const dl = node('dl');
+  const dl = node('dl', '', 'kit-detail-list');
   for (const [key, value] of rows) dl.append(node('dt', key), node('dd', value));
   target.append(dl);
 }
@@ -251,18 +244,21 @@ const sourceIssues = new Set([
   'missing_notice', 'property_unconfigured', 'unknown_balance', 'unknown_property_balance',
 ]);
 
+const overviewMetrics = createMetricGroup(element('summary'));
+
 function renderOverview() {
   const { summary, property } = current;
   const metrics = element('summary');
   const gap = element('overview-gap');
   const note = element('overview-note');
   const host = element('overview-items');
-  metrics.replaceChildren();
+  const values = [];
   host.replaceChildren();
   metrics.hidden = true;
   gap.hidden = true;
 
   if (!property.property) {
+    overviewMetrics.update([]);
     const box = empty(host, 'Add a property', 'Find your county parcel and confirm the match to start the ledger.');
     if (canWrite) {
       const button = node('button', 'Find county parcel');
@@ -278,16 +274,17 @@ function renderOverview() {
   const unpaid = summary.installments.filter(item => item.state !== 'paid')
     .sort((a, b) => a.due_date.localeCompare(b.due_date));
   if (hasBalance) {
-    metrics.append(metric('County balance', money(summary.known_balance_cents),
-      'Observed ' + date(summary.latest_balance.evidence.observed_at)));
+    values.push({ id: 'balance', label: 'County balance', value: money(summary.known_balance_cents),
+      note: 'Observed ' + date(summary.latest_balance.evidence.observed_at) });
   }
   if (unpaid.length) {
     const next = unpaid[0];
     const count = unpaid.filter(item => item.due_date === next.due_date).length;
     const label = count > 1 ? count + ' installments due' : identityLabel(next.identity) + ' · installment ' + next.number;
-    metrics.append(metric('Next unpaid installment', date(next.due_date), label + ' · ' + next.timezone));
+    values.push({ id: 'next-installment', label: 'Next unpaid installment', value: date(next.due_date), note: label + ' · ' + next.timezone });
   }
-  metrics.hidden = !metrics.childElementCount;
+  overviewMetrics.update(values);
+  metrics.hidden = values.length === 0;
   if (!hasBalance || !hasDates) {
     note.textContent = !hasBalance && !hasDates
       ? 'No current county balance or installment dates are on file.'
@@ -461,7 +458,8 @@ function renderBills() {
 function evidenceItem(evidence, kind = '') {
   const item = node('li');
   if (kind) item.append(node('p', kind, 'eyebrow'));
-  item.append(node('strong', evidence.document), node('p', `${label(evidence.source)} · observed ${date(evidence.observed_at, true)}`), node('p', `Effective ${date(evidence.effective_at, true)}`, 'muted'));
+  item.append(node('strong', evidence.document));
+  facts(item, [['Source', label(evidence.source)], ['Observed', date(evidence.observed_at, true)], ['Effective', date(evidence.effective_at, true)]]);
   if (evidence.url) {
     try {
       const mail = evidence.source === 'owner_document' && evidence.url.startsWith('/property-mail-review/')
