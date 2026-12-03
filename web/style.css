@@ -29,9 +29,6 @@ p { line-height: 1.55; }
 .record .actions { margin-top: 16px; }
 .record-meta { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 12px 0 0; font-size: 12px; color: var(--muted); }
 .record-meta span { overflow-wrap: anywhere; }
-.tag { display: inline-block; font-size: 11px; font-weight: 600; padding: 4px 7px; border-radius: 4px; background: var(--soft); color: var(--muted); }
-.tag.warning { color: var(--warning); background: var(--warning-soft); }
-.tag.ok { color: var(--ok); background: var(--ok-soft); }
 .issue { border-left: 3px solid var(--warning); }
 .issue p { margin: 0; }
 .issue h3 { margin-bottom: 6px; }
@@ -83,13 +80,14 @@ summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
 .issue button { margin-top: 12px; }
 .overview-gap { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 16px; margin-bottom: 16px; font-size: 14px; }
 .overview-gap p { margin: 0; }
+.bill-link { display: inline-flex; align-items: center; min-height: 44px; text-underline-offset: 3px; }
 .overview-gap button.quiet { border-color: transparent; padding-inline: 0; text-decoration: underline; text-underline-offset: 3px; }
 .overview-deadlines > h2, .missing-notices > h2 { margin: 0; }
 .missing-notices > p { margin: 6px 0 12px; }
 .notice-bills { list-style: none; padding: 0; margin: 12px 0; }
 .notice-bills li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .notice-bills li:last-child { border-bottom: 0; }
-.notice-bills button.quiet { flex: none; border-color: transparent; padding-inline: 10px; white-space: nowrap; }
+.notice-bills .bill-link { flex: none; border-color: transparent; padding-inline: 10px; white-space: nowrap; }
 .missing-notices .actions { gap: 8px 16px; }
 .county-link { display: inline-flex; align-items: center; min-height: 44px; padding: 10px 16px; border-radius: var(--control-radius); background: var(--accent); color: var(--on-accent); font-size: 14px; font-weight: 550; text-decoration: none; }
 @media (hover: hover) and (pointer: fine) {
@@ -127,3 +125,4 @@ summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
 @media (pointer: coarse) {
   dialog textarea { font-size: 16px; }
 }
+.tag.kit-status-badge { display: inline-block; font-size: 12px; }

@@ -954,3 +954,34 @@ async fn visible_county_balance_preview_preserves_source_age_and_exact_revision(
     syncs.close().await.unwrap();
     store.close().await.unwrap();
 }
+
+#[tokio::test]
+async fn dashboard_caches_only_the_current_app_assets() {
+    let (_dir, _store, _syncs, _context, server) = setup().await;
+    let root = reqwest::Url::parse(&format!("http://{}/", server.local_addr())).unwrap();
+    let client = reqwest::Client::new();
+    let page = client.get(root.clone()).send().await.unwrap();
+    assert_eq!(page.status(), 200);
+    assert_eq!(page.headers()["cache-control"], "no-store");
+    let html = page.text().await.unwrap();
+    for asset in ["app.js", "style.css"] {
+        let path = html
+            .split('"')
+            .find(|value| value.starts_with(asset))
+            .unwrap();
+        let url = root.join(path).unwrap();
+        let response = client.get(url.clone()).send().await.unwrap();
+        assert_eq!(response.status(), 200);
+        assert_eq!(
+            response.headers()["cache-control"],
+            "private, max-age=31536000, immutable",
+            "{asset}"
+        );
+        let mut stale = url;
+        stale.set_query(Some("v=previous-release"));
+        let response = client.get(stale).send().await.unwrap();
+        assert_eq!(response.status(), 200);
+        assert_eq!(response.headers()["cache-control"], "no-store");
+    }
+    server.close().await.unwrap();
+}

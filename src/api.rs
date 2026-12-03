@@ -281,15 +281,28 @@ fn asset(content: String, mime: &'static str) -> Result<Response<Body>, HttpErro
     asset_with_cache(content, mime, "no-store")
 }
 
+fn app_asset(
+    request: &RequestContext<Arc<Context>>,
+    content: &'static str,
+    mime: &'static str,
+) -> Result<Response<Body>, HttpError> {
+    ingress_access(request)?;
+    asset_with_cache(
+        content,
+        mime,
+        ha_app_ui::cache_control_for(env!("HA_APP_ASSET_ID"), request.request.uri().query()),
+    )
+}
+
 fn asset_with_cache(
-    content: String,
+    content: impl Into<Body>,
     mime: &'static str,
     cache_control: &'static str,
 ) -> Result<Response<Body>, HttpError> {
     Response::builder().header("content-type", mime).header("cache-control", cache_control)
         .header("x-content-type-options", "nosniff").header("referrer-policy", "no-referrer")
         .header("content-security-policy", "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-src blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'")
-        .body(Body::from(content)).map_err(|_| HttpError::for_internal_error("response unavailable".into()))
+        .body(content.into()).map_err(|_| HttpError::for_internal_error("response unavailable".into()))
 }
 /// Open the property ledger dashboard.
 #[endpoint {method=GET,path="/",tags=["web"]}]
@@ -315,7 +328,7 @@ async fn index(request: RequestContext<Arc<Context>>) -> Result<Response<Body>, 
         ));
     }
     asset(
-        ha_app_ui::version_asset_links(include_str!("../web/index.html")).replace(
+        ha_app_ui::web_asset!("index.html").replace(
             "__PROPERTY_BASE__",
             &format!("{}/", base.trim_end_matches('/')),
         ),
@@ -324,17 +337,17 @@ async fn index(request: RequestContext<Arc<Context>>) -> Result<Response<Body>, 
 }
 #[endpoint {method=GET,path="/app.js",tags=["web"]}]
 async fn app_js(request: RequestContext<Arc<Context>>) -> Result<Response<Body>, HttpError> {
-    ingress_access(&request)?;
-    asset(
-        ha_app_ui::version_asset_links(include_str!("../web/app.js")),
+    app_asset(
+        &request,
+        ha_app_ui::web_asset!("app.js"),
         "text/javascript; charset=utf-8",
     )
 }
 #[endpoint {method=GET,path="/style.css",tags=["web"]}]
 async fn app_css(request: RequestContext<Arc<Context>>) -> Result<Response<Body>, HttpError> {
-    ingress_access(&request)?;
-    asset(
-        include_str!("../web/style.css").into(),
+    app_asset(
+        &request,
+        ha_app_ui::web_asset!("style.css"),
         "text/css; charset=utf-8",
     )
 }
@@ -342,7 +355,7 @@ async fn app_css(request: RequestContext<Arc<Context>>) -> Result<Response<Body>
 async fn kit_js(request: RequestContext<Arc<Context>>) -> Result<Response<Body>, HttpError> {
     ingress_access(&request)?;
     asset_with_cache(
-        ha_app_ui::SCRIPT.into(),
+        ha_app_ui::SCRIPT,
         "text/javascript; charset=utf-8",
         ha_app_ui::asset_cache_control(request.request.uri().query()),
     )
@@ -351,7 +364,7 @@ async fn kit_js(request: RequestContext<Arc<Context>>) -> Result<Response<Body>,
 async fn kit_css(request: RequestContext<Arc<Context>>) -> Result<Response<Body>, HttpError> {
     ingress_access(&request)?;
     asset_with_cache(
-        ha_app_ui::STYLESHEET.into(),
+        ha_app_ui::STYLESHEET,
         "text/css; charset=utf-8",
         ha_app_ui::asset_cache_control(request.request.uri().query()),
     )

@@ -46,7 +46,7 @@ function dateField(label, name, type, hint) {
 }
 
 class PropertyMailReview extends HTMLElement {
-  #hass; #path; #loaded; #controller; #pdf;
+  #hass; #path; #loaded; #controller;
   #source = el('section'); #body = el('section'); #status = el('p');
   #main = el('main');
   #title = el('h1', 'Review tax notice');
@@ -84,8 +84,7 @@ class PropertyMailReview extends HTMLElement {
 
   #reset() {
     this.#controller?.abort(); this.#controller = undefined;
-    if (this.#pdf) URL.revokeObjectURL(this.#pdf);
-    this.#pdf = undefined; this.#loaded = undefined; this.removeAttribute('show-source');
+    this.#loaded = undefined; this.removeAttribute('show-source');
     this.removeAttribute('source-only');
     this.#retry.hidden = true;
     this.#source.replaceChildren(); this.#body.replaceChildren(); this.#status.textContent = '';
@@ -156,13 +155,14 @@ class PropertyMailReview extends HTMLElement {
     const pdf = button('View original PDF', async () => {
       pdf.disabled = true;
       try {
-        const blob = await this.#request(`${documents}/pdf`, signal, { raw: true });
-        if (blob.type !== 'application/pdf') throw new Error('Mail did not return a PDF.');
-        this.#pdf = URL.createObjectURL(blob);
+        const { createPdfDocument } = await import('./kit.js');
+        const document = createPdfDocument(signal, owner => this.#request(`${documents}/pdf`, owner, { raw: true }));
+        const url = await document.url();
+        signal.throwIfAborted();
         const link = el('a', 'Open PDF in a new tab ↗');
-        link.href = this.#pdf; link.target = '_blank'; link.rel = 'noopener noreferrer';
-        const viewer = el('iframe'); viewer.title = 'Original scanned bill'; viewer.src = this.#pdf;
-        this.#source.append(viewer); this.setAttribute('show-source', '');
+        link.href = url; link.target = '_blank'; link.rel = 'noopener noreferrer';
+        const viewer = document.frame(this.ownerDocument, 'Original scanned bill');
+        if (viewer) { this.#source.append(viewer); this.setAttribute('show-source', ''); }
         pdf.replaceWith(link); link.focus();
       } catch (error) { this.#error(error, signal); pdf.disabled = false; }
     }, true);
@@ -242,7 +242,7 @@ class PropertyMailReview extends HTMLElement {
       this.#status.textContent = '';
       const showSource = button('Check original scan', () => {
         const control = this.#source.querySelector('.source button, .source a');
-        if (control) { control.scrollIntoView({ block: 'center' }); control.focus(); if (!this.#pdf) control.click(); }
+        if (control) { control.scrollIntoView({ block: 'center' }); control.focus(); if (control.matches('button')) control.click(); }
       }, true);
       parts.push(showSource);
       const { preview } = result;

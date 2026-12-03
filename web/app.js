@@ -227,8 +227,10 @@ function facts(target, rows) {
 }
 
 /** @param {string} text @param {string} [kind] */
-function tag(text, kind = '') {
-  return node('span', text, `tag ${kind}`);
+function tag(text, tone = 'neutral') {
+  const badge = node('span', text, 'tag kit-status-badge');
+  badge.dataset.tone = tone;
+  return badge;
 }
 
 function render() {
@@ -333,7 +335,7 @@ function missingNotices(bills, jurisdiction) {
   for (const bill of bills) {
     const row = node('li');
     const reference = identityLabel(bill.identity, references.get(identityLabel(bill.identity, false)) > 1);
-    row.append(node('span', reference), viewButton('View bill', () => openBill(bill), 'View bill ' + reference));
+    row.append(node('span', reference), billLink('overview', bill, 'View bill', 'View bill ' + reference));
     rows.append(row);
   }
   card.append(title, node('p', 'Find the notices to verify the amounts and due dates.', 'muted'), rows);
@@ -346,18 +348,14 @@ function missingNotices(bills, jurisdiction) {
     link.setAttribute('aria-label', 'View county bills (opens in a new tab)');
     actions.append(link);
   }
-  if (canWrite) actions.append(viewButton('Import notices', openImport));
+  if (canWrite) {
+    const button = node('button', 'Import notices', 'quiet');
+    button.type = 'button';
+    button.addEventListener('click', openImport);
+    actions.append(button);
+  }
   if (actions.childElementCount) card.append(actions);
   return card;
-}
-
-/** @param {string} title @param {() => void} action @param {string} [accessibleLabel] */
-function viewButton(title, action, accessibleLabel) {
-  const button = node('button', title, 'quiet');
-  button.type = 'button';
-  if (accessibleLabel) button.setAttribute('aria-label', accessibleLabel);
-  button.addEventListener('click', action);
-  return button;
 }
 
 /** @param {{code:string,message:string,observation_ids:string[],scope?:object}} issue @param {boolean} [actions] */
@@ -378,10 +376,7 @@ function issueCard(issue, actions = false) {
     card.append(node('p', `${identityLabel(scope.bill)}${scope.kind === 'installment' ? ` · installment ${scope.number}` : ''}`, 'record-meta'));
     const bill = current.summary.bills.find(item => sameBill(item.identity, scope.bill));
     if (actions && bill) {
-      const detail = node('button', 'View affected bill', 'quiet');
-      detail.type = 'button';
-      detail.addEventListener('click', () => openBill(bill));
-      card.append(detail);
+      card.append(billLink('overview', bill, 'View affected bill'));
     }
   } else if (scope?.kind === 'capability') {
     card.append(node('p', `County source: ${label(scope.capability)}`, 'record-meta'));
@@ -408,7 +403,7 @@ function installmentCard(installment, showEstimate = true) {
   const heading = node('div', '', 'record-heading');
   const text = node('div');
   text.append(node('h3', `Installment ${installment.number}`), node('p', identityLabel(installment.identity), 'muted'));
-  heading.append(text, tag(label(installment.state), installment.state === 'paid' ? 'ok' : installment.state === 'contradiction' || installment.state === 'delinquent' ? 'warning' : ''));
+  heading.append(text, tag(label(installment.state), installment.state === 'paid' ? 'success' : installment.state === 'contradiction' || installment.state === 'delinquent' ? 'warning' : 'neutral'));
   card.append(heading);
   const amounts = [['Billed', money(installment.amount_cents)]];
   if (installment.county_balance_cents != null) amounts.push(['County balance', money(installment.county_balance_cents)]);
@@ -454,11 +449,7 @@ function renderBills() {
       card.append(balanceLine);
     }
     const actions = node('div', '', 'actions');
-    const detail = node('button', 'View bill', 'quiet');
-    detail.type = 'button';
-    detail.setAttribute('aria-label', `View bill ${identityLabel(bill.identity)}`);
-    detail.addEventListener('click', () => openBill(bill));
-    actions.append(detail);
+    actions.append(billLink('bills', bill, 'View bill', `View bill ${identityLabel(bill.identity)}`));
     card.append(actions);
     group.append(card);
   }
@@ -615,7 +606,7 @@ function renderProperty() {
       issue.code === 'coverage_gap' && issue.scope?.capability === item.capability);
     heading.append(node('h3', label(item.capability)),
       tag(recheck ? 'Needs recheck' : label(item.status),
-        item.status === 'complete' && !recheck ? 'ok' : item.status === 'partial' ? '' : 'warning'));
+        item.status === 'complete' && !recheck ? 'success' : item.status === 'partial' ? 'partial' : 'warning'));
     const details = node('details');
     details.append(node('summary', 'Source details'), node('p', item.detail));
     card.append(heading, node('p', `Checked ${date(item.checked_at, true)}`, 'record-meta'), details);
@@ -809,8 +800,11 @@ function updateImportEmphasis() {
   importButton.classList.toggle('quiet', !element('overview-view').hidden && Boolean(document.getElementById('missing-notices-title')));
 }
 
-function openBill(bill) {
-  if (billId.test(bill.id)) navigation.go({ view: activeRoute.view, dialog: 'bill', id: bill.id }, { opener: document.activeElement });
+function billLink(view, bill, title, accessibleLabel = title) {
+  const link = node('a', title, 'bill-link');
+  link.setAttribute('aria-label', accessibleLabel);
+  if (billId.test(bill.id)) navigation.bindLink(link, () => ({ view, dialog: 'bill', id: bill.id }));
+  return link;
 }
 
 function openImport() {

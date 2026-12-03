@@ -1,6 +1,6 @@
 [package]
 name = "property"
-version = "0.1.19"
+version = "0.1.20"
 edition = "2024"
 license = "MIT"
 description = "An evidence-backed property tax ledger for Home Assistant"
@@ -16,13 +16,14 @@ name = "ha-property"
 path = "src/bin/ha-property.rs"
 
 [dependencies]
+ha-app-kit-runtime = { git = "https://github.com/jessfraz/ha-app-kit", tag = "v0.1.15" }
 anyhow = "1"
 dropshot = "0.18"
 chrono = { version = "0.4", features = ["serde"] }
 chrono-tz = { version = "0.10", features = ["serde"] }
 clap = { version = "4", features = ["derive", "env"] }
-ha-app-ui = { git = "https://github.com/jessfraz/ha-app-kit", tag = "v0.1.14" }
-ha-app-kit-ha = { git = "https://github.com/jessfraz/ha-app-kit", tag = "v0.1.14" }
+ha-app-ui = { git = "https://github.com/jessfraz/ha-app-kit", tag = "v0.1.15" }
+ha-app-kit-ha = { git = "https://github.com/jessfraz/ha-app-kit", tag = "v0.1.15" }
 hex = "0.4"
 getrandom = "0.4"
 http = "1"
@@ -41,6 +42,9 @@ thiserror = "2"
 tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 url = "2.5.9"
 uuid = { version = "1", features = ["serde", "v4", "v7"] }
+
+[build-dependencies]
+ha-app-ui = { git = "https://github.com/jessfraz/ha-app-kit", tag = "v0.1.15" }
 
 [dev-dependencies]
 tempfile = "3"

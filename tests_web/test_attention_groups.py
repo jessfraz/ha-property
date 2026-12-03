@@ -50,7 +50,7 @@ async def test_overview_for_two_referenced_bills_without_notices(
     assert await page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     target = await county_bills.bounding_box()
     assert target is not None and target["height"] >= 44
-    await notices.get_by_role("button", name="View bill FY 2030 · SUPPLEMENTAL").click()
+    await notices.get_by_role("link", name="View bill FY 2030 · SUPPLEMENTAL").click()
     dialog = page.get_by_role("dialog", name="Bill awaiting notice")
     await expect(dialog).to_contain_text("FY 2030 · SUPPLEMENTAL · version 1")
     await expect(dialog).to_contain_text("Payment")
@@ -93,7 +93,7 @@ async def test_populated_ledger_groups_causes_without_losing_bill_actions(
     await property_backend.seed(populated_history())
     await login(page, property_backend)
     notices = page.get_by_role("region", name="Missing notices", exact=True)
-    await expect(notices.get_by_role("button", name="View bill")).to_have_count(6)
+    await expect(notices.get_by_role("link", name="View bill")).to_have_count(6)
     await expect(notices.locator("li > span")).to_have_text(
         ["FY 2030 · MISSING"]
         + [f"FY {year} · MISSING" for year in range(2025, 2020, -1)]
@@ -106,7 +106,7 @@ async def test_populated_ledger_groups_causes_without_losing_bill_actions(
         "No current county balance is on file."
     )
     row = notices.locator("li").filter(has_text="FY 2025")
-    await row.get_by_role("button", name="View bill").click()
+    await row.get_by_role("link", name="View bill").click()
     await expect(
         page.get_by_role("dialog", name="Bill awaiting notice")
     ).to_contain_text("FY 2025 · MISSING")
