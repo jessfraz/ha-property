@@ -60,6 +60,7 @@
         cargoTestFlags = ["--test" "cli"];
         __darwinAllowLocalNetworking = true;
         nativeBuildInputs = [pkgs.pkg-config pkgs.cmake];
+        buildInputs = [pkgs.aws-lc pkgs.sqlite];
         meta = {mainProgram = "ha-property"; license = pkgs.lib.licenses.mit; platforms = systems;};
       };
     in {ha-property = cli; default = cli;});
