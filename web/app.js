@@ -1,4 +1,4 @@
-import { createAppNavigation, homeAssistantReviewHost, isPlainNavigationClick, mountAppShell, setButtonBusy, setNotice } from './kit.js';
+import { createAppNavigation, dismissOnBackdrop, homeAssistantReviewHost, isPlainNavigationClick, mountAppShell, setButtonBusy, setNotice } from './kit.js';
 
 /** @param {string} id */
 function element(id) {
@@ -154,7 +154,8 @@ async function refresh() {
     shell.setStatus('Connected', 'ok');
     setNotice(element('notice'), '');
     render();
-    navigation.restore();
+    await navigation.restore();
+    element('mail-review-view').querySelector('property-mail-review')?.retry?.();
     return true;
   } catch (error) {
     shell.setStatus(current ? 'Refresh failed · showing previous snapshot' : 'Disconnected', current ? 'stale' : 'error');
@@ -1309,6 +1310,7 @@ document.querySelector('.skip-link').addEventListener('click', event => {
   main.focus();
 });
 for (const id of ['close-bill', 'close-import']) element(id).addEventListener('click', closeDialog);
+dismissOnBackdrop(element('bill-detail'), closeDialog);
 for (const id of ['bill-detail', 'import-dialog']) element(id).addEventListener('cancel', event => {
   event.preventDefault();
   closeDialog();

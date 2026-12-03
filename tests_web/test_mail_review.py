@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestServer
-from playwright.async_api import Page, expect
+from playwright.async_api import Page, Route, expect
 
 from tests_web.conftest import PropertyBackend
 
@@ -297,6 +297,69 @@ async def test_incoming_mail_review_keeps_editable_preview_in_property(
     await expect(
         app.get_by_role("heading", name="Confirm supplemental bill")
     ).to_be_visible()
+
+
+@pytest.mark.parametrize("embedded", [True, False])
+async def test_failed_review_can_retry_without_resetting_a_draft(
+    page: Page, mail_panel: str, embedded: bool
+) -> None:
+    url = mail_panel.rstrip("/") + (
+        PANEL + "/mail-review" + REFERENCE
+        if embedded
+        else "/property-mail-review" + REFERENCE + "?standalone=1"
+    )
+    failed = False
+
+    async def fail_first(route: Route) -> None:
+        nonlocal failed
+        if not failed:
+            failed = True
+            await route.fulfill(status=503)
+        else:
+            await route.continue_()
+
+    await page.route("**/api/ha_mail/v1/instances/*/items/demo-letter", fail_first)
+    await page.goto(url)
+    app = page.frame_locator('iframe[title="Property app"]') if embedded else page
+    await expect(
+        app.get_by_text("The app could not confirm", exact=False)
+    ).to_be_visible()
+    retry = app.get_by_role("button", name="Retry", exact=True)
+    await expect(retry).to_be_visible()
+    if embedded:
+        await app.get_by_role("button", name="Refresh Property").click()
+    else:
+        await retry.click()
+    notice_date = app.get_by_label("Notice date")
+    await expect(notice_date).to_have_value("2026-07-03")
+    await expect(retry).to_be_hidden()
+    if embedded:
+        await notice_date.fill("2026-07-04")
+        await app.get_by_role("button", name="Refresh Property").click()
+        await expect(app.get_by_role("button", name="Refresh Property")).to_be_enabled()
+        await expect(notice_date).to_have_value("2026-07-04")
+
+
+async def test_dark_review_has_one_main_and_readable_installments(
+    page: Page, mail_panel: str
+) -> None:
+    await page.emulate_media(color_scheme="dark")
+    await page.goto(mail_panel.rstrip("/") + PANEL + "/mail-review" + REFERENCE)
+    app = page.frame_locator('iframe[title="Property app"]')
+    await app.get_by_role("button", name="Preview notice").click()
+    row = app.locator("article").filter(has_text="$123.45")
+    await expect(row).to_be_visible()
+    contrast = await row.evaluate("""row => {
+      const luminance = value => value.match(/\\d+/g).slice(0, 3)
+        .map(part => Number(part) / 255)
+        .map(part => part < .04045 ? part / 12.92 : ((part + .055) / 1.055) ** 2.4)
+        .reduce((sum, part, i) => sum + part * [.2126, .7152, .0722][i], 0);
+      const a = luminance(getComputedStyle(row.querySelector('strong')).color);
+      const b = luminance(getComputedStyle(row).backgroundColor);
+      return (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
+    }""")
+    assert contrast >= 4.5
+    await expect(app.get_by_role("main")).to_have_count(1)
 
 
 async def test_legacy_mail_review_migrates_only_with_a_registered_property_app(

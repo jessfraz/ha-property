@@ -95,26 +95,28 @@
       </div>
     </main>
     <footer id="app-footer"></footer>
-    <dialog id="bill-detail" aria-labelledby="bill-title">
+    <dialog id="bill-detail" class="dialog-panel" aria-labelledby="bill-title">
       <div class="dialog-heading"><h2 id="bill-title">Bill details</h2><button type="button" id="close-bill" class="quiet" aria-label="Close bill details">Close</button></div>
-      <div id="bill-content"></div>
+      <div id="bill-content" class="dialog-body"></div>
     </dialog>
-    <dialog id="import-dialog" aria-labelledby="import-title">
+    <dialog id="import-dialog" class="dialog-panel" aria-labelledby="import-title">
       <div class="dialog-heading"><h2 id="import-title">Import evidence</h2><button type="button" id="close-import" class="quiet" aria-label="Close import">Close</button></div>
-      <p>Review a structured evidence file before adding it to the ledger. Nothing is applied until the preview is confirmed.</p>
-      <form id="import-form">
-        <label>Evidence file<input id="import-file" type="file" accept="application/json,.json"></label>
-        <details id="paste-evidence"><summary>Paste structured evidence instead</summary><label>Evidence JSON<textarea id="import-input" rows="10" spellcheck="false" autocomplete="off"></textarea></label></details>
-        <p id="file-status" class="muted"></p>
-        <button id="preview-import" type="submit">Preview import</button>
-      </form>
-      <p id="import-notice" hidden></p>
-      <section id="import-preview" class="section" hidden aria-labelledby="preview-title">
-        <h3 id="preview-title">Review changes</h3>
-        <div id="preview-content"></div>
-        <label id="confirm-binding-label" class="check" hidden><input id="confirm-binding" type="checkbox">The county FIPS and parcel match the property on the official county record.</label>
-        <button id="apply-import" type="button">Apply reviewed import</button>
-      </section>
+      <div class="dialog-body">
+        <p>Review a structured evidence file before adding it to the ledger. Nothing is applied until the preview is confirmed.</p>
+        <form id="import-form">
+          <label>Evidence file<input id="import-file" type="file" accept="application/json,.json"></label>
+          <details id="paste-evidence"><summary>Paste structured evidence instead</summary><label>Evidence JSON<textarea id="import-input" rows="10" spellcheck="false" autocomplete="off"></textarea></label></details>
+          <p id="file-status" class="muted"></p>
+          <button id="preview-import" type="submit">Preview import</button>
+        </form>
+        <p id="import-notice" hidden></p>
+        <section id="import-preview" class="section" hidden aria-labelledby="preview-title">
+          <h3 id="preview-title">Review changes</h3>
+          <div id="preview-content"></div>
+          <label id="confirm-binding-label" class="check" hidden><input id="confirm-binding" type="checkbox">The county FIPS and parcel match the property on the official county record.</label>
+          <button id="apply-import" type="button">Apply reviewed import</button>
+        </section>
+      </div>
     </dialog>
   </body>
 </html>

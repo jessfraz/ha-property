@@ -1,7 +1,15 @@
 :host { display: block; min-height: 100dvh; height: 100%; overflow: auto; box-sizing: border-box; color: var(--primary-text-color, #202123); background: var(--primary-background-color, #f6f7f8); font: 1rem/1.5 var(--ha-font-family-body, system-ui, sans-serif); color-scheme: light dark; }
 *, *::before, *::after { box-sizing: border-box; }
 main { max-width: 54rem; margin: auto; padding: clamp(1rem, 4vw, 2.5rem); }
-:host([in-property]) { min-height: 0; height: auto; overflow: visible; color: inherit; background: transparent; font: inherit; }
+:host([in-property]) {
+  --primary-text-color: var(--ink);
+  --secondary-text-color: var(--muted);
+  --primary-color: var(--focus);
+  --card-background-color: var(--paper);
+  --secondary-background-color: var(--soft);
+  --divider-color: var(--control-border);
+  min-height: 0; height: auto; overflow: visible; color: inherit; background: transparent; font: inherit;
+}
 :host([in-property]) main { max-width: none; padding: 0; }
 :host([in-property]) h1 { display: none; }
 h1 { margin: 0 0 1.2rem; font-size: clamp(1.65rem, 3vw, 2.2rem); line-height: 1.15; }
@@ -13,6 +21,7 @@ section, article { border-radius: .9rem; padding: clamp(1rem, 3vw, 1.5rem); back
 .source button, .source a { grid-column: 2; grid-row: 1 / span 2; }
 button, a { font: inherit; font-weight: 600; cursor: pointer; }
 button { min-height: 44px; padding: .55rem 1rem; border: 1px solid transparent; border-radius: .65rem; background: var(--primary-color, #006390); color: var(--text-primary-color, white); }
+:host([in-property]) button:not(.secondary) { background: var(--accent); color: var(--on-accent); }
 button.secondary { background: transparent; color: var(--primary-text-color, CanvasText); border-color: var(--divider-color, GrayText); }
 button:disabled { opacity: .6; cursor: wait; } button:focus-visible, input:focus-visible, summary:focus-visible, a:focus-visible { outline: 3px solid var(--primary-color, Highlight); outline-offset: 3px; }
 .meta, article p { color: var(--secondary-text-color, GrayText); margin-block: .3rem .85rem; }
@@ -26,7 +35,7 @@ button + button { margin-inline-start: .5rem; } a { color: var(--primary-color, 
 @media (max-width: 28rem) { .source { display: flex; flex-direction: column; align-items: flex-start; gap: .3rem; } .source button, .source a { margin-block-start: .5rem; } button + button { margin: .45rem 0 0; } }
 
 iframe { width: 100%; height: min(60vh, 45rem); margin-block-start: 1rem; border: 1px solid var(--divider-color, GrayText); border-radius: .5rem; }
-@media (min-width: 65rem) { :host([show-source]) main { max-width: 86rem; display: grid; grid-template-columns: 1fr 1fr; gap: 0 1rem; align-items: start; } :host([show-source]) h1, :host([show-source]) [role=status] { grid-column: 1/-1; } :host([show-source]) fieldset { grid-template-columns: 1fr; } }
+@media (min-width: 65rem) { :host([show-source]) main { max-width: 86rem; display: grid; grid-template-columns: 1fr 1fr; gap: 0 1rem; align-items: start; } :host([show-source]) h1, :host([show-source]) [role=status], :host([show-source]) main > button { grid-column: 1/-1; } :host([show-source]) main > button { justify-self: start; } :host([show-source]) fieldset { grid-template-columns: 1fr; } }
 :host([source-only]) main { display: block; }
 
 label small { font-size: .8125rem; color: var(--secondary-text-color, GrayText); font-weight: normal; }

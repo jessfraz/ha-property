@@ -3,13 +3,14 @@
 import asyncio
 import os
 import socket
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
 from aiohttp import ClientSession
-from playwright.async_api import Page, async_playwright
+from playwright.async_api import Browser, Page, async_playwright
 
 
 @dataclass
@@ -133,33 +134,82 @@ async def property_backend(
 
 
 @pytest.fixture
-async def page(socket_enabled: None) -> AsyncIterator[Page]:
-    """Use configured Chrome locally, preserving every pre-existing user tab."""
+async def page(
+    socket_enabled: None, monkeypatch: pytest.MonkeyPatch
+) -> AsyncIterator[Page]:
+    """Use a task-owned background Chrome target for configured local checks."""
+    endpoint = os.environ.get("PROPERTY_TEST_CHROME_CDP")
+    if endpoint:
+        monkeypatch.setenv("PW_CHROMIUM_ATTACH_TO_OTHER", "1")
     async with async_playwright() as playwright:
-        endpoint = os.environ.get("PROPERTY_TEST_CHROME_CDP")
-        if endpoint:
-            browser = await playwright.chromium.connect_over_cdp(
-                endpoint, no_defaults=True
-            )
-            browser_session = await browser.new_browser_cdp_session()
-            page = await browser.contexts[0].new_page()
-            target_id = None
-            try:
-                session = await page.context.new_cdp_session(page)
-                target = await session.send("Target.getTargetInfo")
-                target_id = target["targetInfo"]["targetId"]
-                await page.set_viewport_size({"width": 1180, "height": 900})
-                yield page
-            finally:
-                await page.close()
-                targets = await browser_session.send("Target.getTargets")
-                assert target_id not in {
-                    target["targetId"] for target in targets["targetInfos"]
-                }
-            return
-        browser = await playwright.chromium.launch()
+        browser = await (
+            playwright.chromium.connect_over_cdp(endpoint, no_defaults=True)
+            if endpoint
+            else playwright.chromium.launch()
+        )
         try:
-            context = await browser.new_context(viewport={"width": 1180, "height": 900})
-            yield await context.new_page()
+            if endpoint:
+                async with hidden_chrome_page(browser) as page:
+                    await page.set_viewport_size({"width": 1180, "height": 900})
+                    yield page
+            else:
+                context = await browser.new_context(
+                    viewport={"width": 1180, "height": 900}
+                )
+
+                yield await context.new_page()
         finally:
             await browser.close()
+
+
+@asynccontextmanager
+async def hidden_chrome_page(browser: Browser) -> AsyncGenerator[Page]:
+    control = await browser.new_browser_cdp_session()
+    target_id = None
+    try:
+        for _ in range(3):
+            previous = set(
+                (await control.send("Target.getBrowserContexts"))["browserContextIds"]
+            )
+            context = await browser.new_context()
+            try:
+                current = set(
+                    (await control.send("Target.getBrowserContexts"))[
+                        "browserContextIds"
+                    ]
+                )
+                created = current - previous
+                if len(created) == 1:
+                    async with context.expect_page(timeout=10000) as opened:
+                        result = await control.send(
+                            "Target.createTarget",
+                            {
+                                "url": "about:blank",
+                                "browserContextId": created.pop(),
+                                "hidden": True,
+                                "background": True,
+                            },
+                        )
+                        target_id = result["targetId"]
+                    yield await opened.value
+                    return
+            finally:
+                await context.close()
+            await asyncio.sleep(0.1)
+        pytest.fail("A task-owned Chrome browser context could not be identified.")
+    finally:
+        try:
+            if target_id:
+                for attempt in range(50):
+                    targets = (await control.send("Target.getTargets"))["targetInfos"]
+                    if not any(target["targetId"] == target_id for target in targets):
+                        break
+                    if attempt == 10:
+                        await control.send(
+                            "Target.closeTarget", {"targetId": target_id}
+                        )
+                    await asyncio.sleep(0.1)
+                else:
+                    pytest.fail("A task-owned Chrome target remained open.")
+        finally:
+            await control.detach()

@@ -437,4 +437,12 @@ async def test_responsive_navigation_keyboard_and_dialog_focus(
     assert await page.evaluate("document.activeElement.closest('dialog') !== null")
     await page.keyboard.press("Escape")
     await expect(detail).to_be_focused()
+    if width == 1180:
+        await detail.press("Enter")
+        dialog = page.get_by_role("dialog", name="Annual bill")
+        bounds = await dialog.bounding_box()
+        assert bounds is not None and bounds["x"] > 0
+        await page.mouse.click(bounds["x"] / 2, bounds["y"] + 12)
+        await expect(dialog).to_be_hidden()
+        await expect(detail).to_be_focused()
     assert not await page.evaluate("document.documentElement.scrollWidth > innerWidth")
