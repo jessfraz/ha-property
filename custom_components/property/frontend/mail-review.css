@@ -38,3 +38,8 @@ iframe { width: 100%; height: min(60vh, 45rem); margin-block-start: 1rem; border
 :host([source-only]) main { display: block; }
 
 label small { font-size: .8125rem; color: var(--secondary-text-color, GrayText); font-weight: normal; }
+
+.review-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .625rem; margin-top: 1rem; }
+@media (max-width: 640px) {
+  .review-actions { align-items: stretch; flex-direction: column; }
+}
