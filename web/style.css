@@ -25,7 +25,7 @@ p { line-height: 1.55; }
 .record .actions { margin-top: 16px; }
 .record-meta { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 12px 0 0; font-size: 12px; color: var(--muted); }
 .record-meta span { overflow-wrap: anywhere; }
-.issue { border-left: 3px solid var(--warning); }
+.issue { border-left: 3px solid var(--kit-warning-line); }
 .issue p { margin: 0; }
 .issue h3 { margin-bottom: 6px; }
 .empty { color: var(--muted); line-height: 1.55; }
@@ -113,4 +113,4 @@ summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
 @media (pointer: coarse) {
   dialog textarea { font-size: 16px; }
 }
-.tag.kit-status-badge { display: inline-block; font-size: 12px; }
+.kit-status-badge { font-size: 12px; }

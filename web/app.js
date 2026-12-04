@@ -1,4 +1,4 @@
-import { createAppNavigation, createMetricGroup, dismissOnBackdrop, homeAssistantReviewHost, isPlainNavigationClick, mountAppShell, setButtonBusy, setNotice } from './kit.js?v=__HA_KIT_ASSET_ID__';
+import { createAppNavigation, createMetricGroup, createStatusBadge, dismissOnBackdrop, homeAssistantReviewHost, isPlainNavigationClick, mountAppShell, setButtonBusy, setNotice } from './kit.js?v=__HA_KIT_ASSET_ID__';
 
 /** @param {string} id */
 function element(id) {
@@ -219,13 +219,6 @@ function facts(target, rows) {
   target.append(dl);
 }
 
-/** @param {string} text @param {string} [kind] */
-function tag(text, tone = 'neutral') {
-  const badge = node('span', text, 'tag kit-status-badge');
-  badge.dataset.tone = tone;
-  return badge;
-}
-
 function render() {
   const { summary, property } = current;
   element('property-label').textContent = property.property?.label ?? 'Tax ledger';
@@ -400,7 +393,7 @@ function installmentCard(installment, showEstimate = true) {
   const heading = node('div', '', 'record-heading');
   const text = node('div');
   text.append(node('h3', `Installment ${installment.number}`), node('p', identityLabel(installment.identity), 'muted'));
-  heading.append(text, tag(label(installment.state), installment.state === 'paid' ? 'success' : installment.state === 'contradiction' || installment.state === 'delinquent' ? 'warning' : 'neutral'));
+  heading.append(text, createStatusBadge(label(installment.state), installment.state === 'paid' ? 'success' : installment.state === 'contradiction' || installment.state === 'delinquent' ? 'warning' : 'neutral'));
   card.append(heading);
   const amounts = [['Billed', money(installment.amount_cents)]];
   if (installment.county_balance_cents != null) amounts.push(['County balance', money(installment.county_balance_cents)]);
@@ -433,7 +426,7 @@ function renderBills() {
     const title = node('div');
     title.append(node('h3', bill.bill_kind ? `${label(bill.bill_kind)} bill` : 'Bill awaiting notice'), node('p', identityLabel(bill.identity), 'muted'));
     heading.append(title);
-    if (bill.superseded) heading.append(tag('Superseded'));
+    if (bill.superseded) heading.append(createStatusBadge('Superseded'));
     card.append(heading);
     const balance = bill.latest_balance;
     if (balance?.observation.data.amount_cents != null) {
@@ -603,7 +596,7 @@ function renderProperty() {
     const recheck = item.status === 'complete' && issues.some(issue =>
       issue.code === 'coverage_gap' && issue.scope?.capability === item.capability);
     heading.append(node('h3', label(item.capability)),
-      tag(recheck ? 'Needs recheck' : label(item.status),
+      createStatusBadge(recheck ? 'Needs recheck' : label(item.status),
         item.status === 'complete' && !recheck ? 'success' : item.status === 'partial' ? 'partial' : 'warning'));
     const details = node('details');
     details.append(node('summary', 'Source details'), node('p', item.detail));

@@ -269,7 +269,7 @@ async def test_payment_lifecycle_is_visible_without_closing_installments(
     await property_backend.seed(evidence)
     await login(page, property_backend)
     await expect(
-        page.locator("#installments .tag").get_by_text("Paid", exact=True)
+        page.locator("#installments .kit-status-badge").get_by_text("Paid", exact=True)
     ).to_have_count(0)
     await page.get_by_role("link", name="Bills", exact=True).click()
     await expect(page.locator("#payments").get_by_role("heading")).to_have_text(
