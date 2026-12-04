@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.26
+
+- Keep the active Property tab in view when resizing from desktop to phone
+  without moving focus or interrupting a swipe.
+
 ## 0.1.25
 
 - Keep the active mobile view visible, start sign-in with neutral instructions,
