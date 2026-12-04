@@ -236,6 +236,7 @@ class PropertyMailReview extends HTMLElement {
     for (const item of notice.installments) {
       const row = el('article'); row.append(el('h3', `Installment ${item.number}`), el('strong', dollars.format(item.amount_cents / 100)), el('p', `Due ${dateLabel(item.due_date)}`), el('p', `Delinquent after ${deadline.format(new Date(item.delinquent_at))} (Los Angeles)`)); parts.push(row);
     }
+    const actions = el('div', undefined, 'review-actions');
     const back = button('Edit printed details', () => { this.#body.replaceChildren(form); this.#status.textContent = ''; form.querySelector('input').focus(); }, true);
     if (duplicate) this.#status.textContent = 'The amounts and deadlines match the existing bill. No new obligation was created.';
     else {
@@ -244,7 +245,7 @@ class PropertyMailReview extends HTMLElement {
         const control = this.#source.querySelector('.source button, .source a');
         if (control) { control.scrollIntoView({ block: 'center' }); control.focus(); if (control.matches('button')) control.click(); }
       }, true);
-      parts.push(showSource);
+      actions.append(showSource);
       const { preview } = result;
       const bytes = crypto.getRandomValues(new Uint8Array(16));
       const idempotency_key = Array.from(bytes, byte => byte.toString(16).padStart(2,'0')).join('');
@@ -257,9 +258,9 @@ class PropertyMailReview extends HTMLElement {
           this.dispatchEvent(new Event('property-mail-review-recorded', { bubbles: true }));
           apply.remove(); back.remove(); heading.textContent = 'Recorded in Property'; heading.focus();
         } catch (error) { this.#error(error, signal); apply.disabled = false; back.disabled = false; }
-      }); parts.push(apply);
+      }); actions.prepend(apply);
     }
-    parts.push(back); this.#body.replaceChildren(...parts); heading.focus();
+    actions.append(back); this.#body.replaceChildren(...parts, actions); heading.focus();
   }
 }
 customElements.define(panelName, PropertyMailReview);

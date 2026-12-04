@@ -1,4 +1,4 @@
-import { createAppNavigation, createMetricGroup, createStatusBadge, dismissOnBackdrop, homeAssistantReviewHost, isPlainNavigationClick, mountAppShell, setButtonBusy, setNotice } from './kit.js?v=__HA_KIT_ASSET_ID__';
+import { createAppNavigation, createMetricGroup, createStatusBadge, dismissOnBackdrop, homeAssistantReviewHost, isPlainNavigationClick, mountAppShell, revealCurrentView, setButtonBusy, setNotice } from './kit.js?v=__HA_KIT_ASSET_ID__';
 
 /** @param {string} id */
 function element(id) {
@@ -29,7 +29,7 @@ function errorSentence(error, fallback) {
 const refreshButton = node('button', 'Refresh', 'quiet');
 refreshButton.type = 'button';
 refreshButton.setAttribute('aria-label', 'Refresh Property');
-const importButton = node('button', 'Import evidence');
+const importButton = node('button', 'Import evidence', 'quiet');
 importButton.type = 'button';
 const shell = mountAppShell({
   name: 'Property', header: element('app-header'), footer: element('app-footer'),
@@ -58,6 +58,8 @@ let syncController = null;
 let pageActive = true;
 importButton.hidden = true;
 
+class SignInRequired extends Error {}
+
 /** @param {string} path @param {RequestInit} [options] */
 async function api(path, options = {}) {
   const headers = new Headers(options.headers);
@@ -70,7 +72,7 @@ async function api(path, options = {}) {
   });
   if (response.status === 401) {
     element('login').hidden = false;
-    throw new Error('Connect with an authorized API token to read the ledger.');
+    throw new SignInRequired('Connect with an authorized API token to read the ledger.');
   }
   if (!response.ok) {
     if (response.status === 403) throw new Error('This connection cannot perform that action.');
@@ -158,6 +160,11 @@ async function refresh() {
     element('mail-review-view').querySelector('property-mail-review')?.retry?.();
     return true;
   } catch (error) {
+    if (error instanceof SignInRequired && !current && !token && !location.pathname.startsWith('/api/hassio_ingress/')) {
+      shell.setStatus('Sign-in required');
+      setNotice(element('notice'), '');
+      return false;
+    }
     shell.setStatus(current ? 'Refresh failed · showing previous snapshot' : 'Disconnected', current ? 'stale' : 'error');
     setNotice(element('notice'), `${error.message}${current ? ' The previous snapshot is still shown.' : ''}`, 'error');
     return false;
@@ -225,7 +232,6 @@ function render() {
   element('snapshot-status').textContent = summary.last_observed_at
     ? 'Last evidence ' + date(summary.last_observed_at) : 'No evidence yet';
   renderOverview();
-  updateImportEmphasis();
   renderBills();
   renderAssessments();
   renderPayments();
@@ -750,11 +756,11 @@ function renderRoute(route, opener) {
     if (link.dataset.view === route.view) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   }
+  revealCurrentView(document.querySelector('.view-switch'));
   for (const view of Object.keys(viewTitles)) element(`${view}-view`).hidden = view !== route.view;
   element('mail-review-view').hidden = !route.mail;
   element('view-title').textContent = route.mail
     ? route.mail.revision ? 'Original Mail scan' : 'Review tax notice' : viewTitles[route.view];
-  updateImportEmphasis();
   if (!current) return;
 
   const billDialog = element('bill-detail');
@@ -785,10 +791,6 @@ function renderRoute(route, opener) {
 /** @param {string} view */
 function selectView(view) {
   if (Object.hasOwn(viewTitles, view)) navigation.go({ view });
-}
-
-function updateImportEmphasis() {
-  importButton.classList.toggle('quiet', !element('overview-view').hidden && Boolean(document.getElementById('missing-notices-title')));
 }
 
 function billLink(view, bill, title, accessibleLabel = title) {

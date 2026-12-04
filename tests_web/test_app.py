@@ -446,3 +446,18 @@ async def test_responsive_navigation_keyboard_and_dialog_focus(
         await expect(dialog).to_be_hidden()
         await expect(detail).to_be_focused()
     assert not await page.evaluate("document.documentElement.scrollWidth > innerWidth")
+
+
+async def test_initial_sign_in_and_rejected_token_have_distinct_feedback(
+    page: Page, property_backend: PropertyBackend
+) -> None:
+    await page.goto(property_backend.origin + "/")
+    await expect(
+        page.get_by_role("heading", name="Connect to Property")
+    ).to_be_visible()
+    await expect(page.get_by_role("contentinfo")).to_contain_text("Sign-in required")
+    await expect(page.locator("#notice")).to_be_empty()
+    await page.get_by_label("API token", exact=True).fill("fictional-invalid-token")
+    await page.get_by_role("button", name="Connect", exact=True).click()
+    await expect(page.locator("#notice")).to_contain_text("authorized API token")
+    await expect(page.get_by_role("contentinfo")).to_contain_text("Disconnected")
