@@ -29,7 +29,7 @@
           <a href="#/property" data-view="property">Property</a>
         </nav>
         <div class="page-heading">
-          <div><p id="property-label" class="eyebrow">Tax ledger</p><h1 id="view-title" tabindex="-1">Overview</h1></div>
+          <div><p id="property-label" class="eyebrow">Tax ledger</p><h1 class="kit-lead-title" id="view-title" tabindex="-1">Overview</h1></div>
           <p id="snapshot-status" class="muted"></p>
         </div>
         <section id="overview-view" aria-labelledby="view-title">
@@ -43,15 +43,15 @@
         <section id="bills-view" hidden aria-labelledby="bills-title">
           <h2 id="bills-title" class="sr-only">Tax bills</h2><div id="bills" class="stack"></div>
           <section id="deadline-section" class="section" hidden aria-labelledby="deadline-title">
-            <h2 id="deadline-title">All installment evidence</h2><div id="installments" class="stack"></div>
+            <h2 id="deadline-title">All installment evidence</h2><div id="installments" class="kit-ledger"></div>
           </section>
           <section id="payments-section" class="section" hidden aria-labelledby="payments-title">
             <h2 id="payments-title">Payment evidence</h2>
-            <div id="payments" class="stack"></div>
+            <div id="payments" class="kit-ledger"></div>
           </section>
         </section>
         <section id="assessments-view" hidden aria-labelledby="assessments-title">
-          <h2 id="assessments-title" class="sr-only">Assessments</h2><div id="assessments" class="stack"></div>
+          <h2 id="assessments-title" class="sr-only">Assessments</h2><div id="assessments" class="kit-ledger"></div>
         </section>
         <section id="property-view" hidden aria-labelledby="property-title">
           <h2 id="property-title" class="sr-only">Property and sources</h2>
@@ -88,7 +88,7 @@
           <section class="section" aria-labelledby="sources-title">
             <div class="section-heading"><h2 id="sources-title">County coverage</h2><button id="sync" type="button" class="quiet">Check county source</button></div>
             <p id="sync-status" role="status" aria-live="polite" class="muted"></p>
-            <div id="coverage" class="stack"></div>
+            <div id="coverage" class="kit-ledger"></div>
           </section>
         </section>
         <section id="mail-review-view" hidden aria-labelledby="view-title"></section>
