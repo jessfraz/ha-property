@@ -291,13 +291,20 @@ function renderOverview() {
     gap.hidden = false;
   }
 
+  let featuredIssue = false;
   for (const issue of summary.issues) {
     if (!sourceIssues.has(issue.code) && issue.scope?.kind !== 'installment') {
-      host.append(issueCard(issue, true));
+      const card = issueCard(issue, true);
+      if (!featuredIssue && card.querySelector('a, button')) {
+        card.classList.add('kit-lead');
+        card.querySelector('h3').classList.add('kit-lead-title');
+        featuredIssue = true;
+      }
+      host.append(card);
     }
   }
   if (unpaid.length) {
-    const deadlines = node('section', '', 'stack overview-deadlines');
+    const deadlines = node('section', '', 'kit-ledger overview-deadlines');
     const title = node('h2', 'Installment deadlines');
     title.id = 'overview-deadlines-title';
     deadlines.setAttribute('aria-labelledby', title.id);
@@ -321,7 +328,7 @@ function missingNotices(bills, jurisdiction) {
   const title = node('h2', 'Missing notices');
   title.id = 'missing-notices-title';
   card.setAttribute('aria-labelledby', title.id);
-  const rows = node('ul', '', 'notice-bills');
+  const rows = node('ul', '', 'notice-bills kit-ledger');
   rows.setAttribute('role', 'list');
   const references = new Map();
   for (const bill of bills) {
@@ -329,7 +336,7 @@ function missingNotices(bills, jurisdiction) {
     references.set(reference, (references.get(reference) ?? 0) + 1);
   }
   for (const bill of bills) {
-    const row = node('li');
+    const row = node('li', '', 'kit-ledger-row');
     const reference = identityLabel(bill.identity, references.get(identityLabel(bill.identity, false)) > 1);
     row.append(node('span', reference), billLink('overview', bill, 'View bill', 'View bill ' + reference));
     rows.append(row);
@@ -395,7 +402,7 @@ function issueCard(issue, actions = false) {
 
 /** @param {object} installment @param {boolean} [showEstimate] */
 function installmentCard(installment, showEstimate = true) {
-  const card = node('article', '', 'record');
+  const card = node('article', '', 'record kit-ledger-row');
   const heading = node('div', '', 'record-heading');
   const text = node('div');
   text.append(node('h3', `Installment ${installment.number}`), node('p', identityLabel(installment.identity), 'muted'));
@@ -423,11 +430,11 @@ function renderBills() {
   for (const bill of [...bills].sort(compareBills)) {
     if (year !== bill.identity.fiscal_year) {
       year = bill.identity.fiscal_year;
-      group = node('section', '', 'bill-year stack');
+      group = node('section', '', 'kit-ledger bill-year');
       group.append(node('h2', `FY ${year}`));
       host.append(group);
     }
-    const card = node('article', '', 'record bill-row');
+    const card = node('article', '', 'record kit-ledger-row bill-row');
     const heading = node('div', '', 'record-heading');
     const title = node('div');
     title.append(node('h3', bill.bill_kind ? `${label(bill.bill_kind)} bill` : 'Bill awaiting notice'), node('p', identityLabel(bill.identity), 'muted'));
@@ -534,7 +541,7 @@ function renderAssessments() {
   if (!current.assessments.length) empty(host, 'No assessment evidence', 'Assessed value is not a tax balance. Import assessment evidence separately from tax notices.');
   for (const observation of [...current.assessments].sort((a, b) => b.observation.data.fiscal_year - a.observation.data.fiscal_year)) {
     const assessment = observation.observation.data;
-    const card = node('article', '', 'record');
+    const card = node('article', '', 'record kit-ledger-row');
     const heading = node('div', '', 'record-heading');
     heading.append(node('h3', `FY ${assessment.fiscal_year} assessment`), node('p', money(assessment.assessed_value_cents), 'amount'));
     card.append(heading);
@@ -554,7 +561,7 @@ function renderPayments() {
   element('payments-section').hidden = !current.payments.length;
   for (const observation of current.payments) {
     const payment = observation.observation.data;
-    const card = node('article', '', 'record');
+    const card = node('article', '', 'record kit-ledger-row');
     const heading = node('div', '', 'record-heading');
     heading.append(node('h3', label(payment.status)), node('p', money(payment.amount_cents), 'amount'));
     card.append(heading, node('p', payment.reference, 'muted mono'));
@@ -597,7 +604,7 @@ function renderProperty() {
     coverage.append(node('p', 'Some assessment years have no bill notice on file.', 'muted'));
   }
   for (const item of current.summary.coverage) {
-    const card = node('article', '', 'record');
+    const card = node('article', '', 'record kit-ledger-row');
     const heading = node('div', '', 'record-heading');
     const recheck = item.status === 'complete' && issues.some(issue =>
       issue.code === 'coverage_gap' && issue.scope?.capability === item.capability);
