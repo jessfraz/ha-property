@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.27
+
+- Bring the next item needing attention into the overview and keep bills in a
+  compact, keyboard-accessible list.
+
 ## 0.1.26
 
 - Keep the active Property tab in view when resizing from desktop to phone
