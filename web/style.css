@@ -5,21 +5,29 @@ h1 { margin: 0; font-size: clamp(26px, 4vw, 34px); font-weight: 650; letter-spac
 h2 { margin: 0 0 16px; font-size: 19px; letter-spacing: -.025em; font-weight: 600; }
 h3 { margin: 0 0 12px; font-size: 16px; font-weight: 600; }
 p { line-height: 1.55; }
-.eyebrow { margin: 0 0 5px; font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.eyebrow { margin: 0 0 5px; font-size: 14px; font-weight: 550; color: var(--muted); }
 .page-heading, .section-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; }
-.page-heading { margin-bottom: var(--space-6); }
+.page-heading { margin-bottom: var(--space-5); }
+#workspace .page-heading:has(.kit-visually-hidden) { position: absolute; margin: 0; }
+#snapshot { margin-block: 24px 0; font-size: .875rem; overflow-wrap: anywhere; }
 .page-heading > *, .section-heading > *, .record-heading > * { min-width: 0; }
-.page-heading > p { margin: 0; font-size: 12px; text-align: right; }
+
 .section-heading h2 { margin-bottom: 0; }
-.summary { margin-bottom: var(--space-5); }
-.panel, .record { border: 1px solid var(--line); border-radius: var(--surface-radius); background: var(--paper); padding: 20px; min-width: 0; }
-.stack { display: grid; gap: 12px; }
+.summary { margin-bottom: var(--space-4); }
+.summary .kit-metric { border-radius: 0; gap: 7px; padding-block: 10px; }
+.summary .kit-metric-value { grid-row: auto; font-size: clamp(1.6rem, 4vw, 2.3rem); line-height: 1.15; letter-spacing: -.03em; }
+.summary .kit-metric:first-child .kit-metric-value { font-size: clamp(2.125rem, 6vw, 3rem); letter-spacing: -.045em; }
+.summary .kit-metric-label { font-size: .9375rem; }
+.summary .kit-metric-note { line-height: 1.4; }
+#overview-view > .summary { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); }
+.panel, .record { min-width: 0; padding-block: 14px; }
+.stack { display: grid; gap: 20px; }
 .section { margin-top: 32px; }
 .section-heading { margin-bottom: 16px; }
 .record-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
 .record-heading h3 { margin-bottom: 4px; }
 .record-heading p { margin: 0; }
-.record-heading .amount { font-family: var(--mono); font-size: 16px; white-space: nowrap; }
+.record-heading .amount { font-size: 17px; font-weight: 570; }
 .kit-ledger > .record { background: transparent; border-width: 0 0 1px; border-radius: 0; padding: var(--space-3) 0; }
 .kit-ledger .kit-detail-list { grid-template-columns: minmax(7em, .5fr) minmax(0, 1fr); gap: var(--space-1) var(--space-3); }
 .kit-ledger .kit-detail-list dt:not(:first-child) { margin-block-start: 0; }
@@ -29,7 +37,7 @@ p { line-height: 1.55; }
 .record .actions { margin-top: 16px; }
 .record-meta { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 12px 0 0; font-size: 12px; color: var(--muted); }
 .record-meta span { overflow-wrap: anywhere; }
-.issue { border-left: 3px solid var(--kit-warning-line); }
+.issue { border-left: 3px solid var(--kit-warning-line); padding: 8px 0 8px 14px; }
 .issue p { margin: 0; }
 .issue h3 { margin-bottom: 6px; }
 .empty { color: var(--muted); line-height: 1.55; }
@@ -67,8 +75,8 @@ dialog textarea { display: block; width: 100%; resize: vertical; font-family: va
 dialog input[type="file"] { max-width: 100%; width: 100%; }
 details > summary { min-height: 44px; padding-block: 12px; cursor: pointer; font-size: 13px; }
 summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
-.check { display: flex; align-items: flex-start; gap: 10px; line-height: 1.5; }
-.check input { min-height: auto; margin-top: 3px; width: 18px; height: 18px; flex-shrink: 0; accent-color: var(--accent); }
+.check { display: flex; min-height: 44px; align-items: center; gap: 10px; line-height: 1.5; }
+.check input { min-height: auto; margin-top: 0; width: 18px; height: 18px; flex-shrink: 0; accent-color: var(--accent); }
 #import-notice { margin-top: 20px; }
 #preview-content { margin-bottom: 20px; }
 #preview-content > p { font-size: 13px; }
@@ -79,7 +87,21 @@ summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
 .overview-gap { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 16px; margin-bottom: 16px; font-size: 14px; }
 .overview-gap p { margin: 0; }
 .bill-link { display: inline-flex; align-items: center; min-height: 44px; text-underline-offset: 3px; }
-.overview-gap button.quiet { border-color: transparent; padding-inline: 0; text-decoration: underline; text-underline-offset: 3px; }
+button.quiet.coverage-link { border: 0; padding-inline: 0; background: transparent; font-weight: 500; white-space: normal; }
+#records { margin-top: 20px; }
+#records > .section-heading { align-items: center; margin-bottom: 0; gap: 0 8px; }
+#records-title { font-size: 17px; }
+#events :is(summary, .bill-link) { display: grid; grid-template-columns: 7rem minmax(0, 1fr) auto; align-items: center; gap: 8px; min-height: 56px; padding: 12px 2px; font-size: 16px; color: inherit; border-top: 1px solid var(--line); text-decoration: none; overflow-wrap: anywhere; }
+#events summary::-webkit-details-marker { display: none; }
+#events .muted { font-size: .875rem; }
+#events :is(summary, .bill-link)::after, .bill-row .bill-link::after { content: ''; display: inline-block; width: 7px; height: 7px; border: solid var(--muted); border-width: 1.5px 1.5px 0 0; margin-inline: 8px 4px; transform: rotate(45deg); }
+#events details[open] summary::after { transform: rotate(135deg); }
+#events .evidence-list { margin: 0; }
+#events details > p { margin: 0; }
+#events details[open] { padding-bottom: 8px; }
+#bill-detail .record { border-bottom: 1px solid var(--line); }
+#sources-title { scroll-margin-top: 12px; }
+#sync-hint:empty, #sync-status:empty { display: none; }
 .overview-deadlines > h2, .missing-notices > h2 { margin: 0; }
 .missing-notices > p { margin: 6px 0 12px; }
 .notice-bills { list-style: none; padding: 0; margin: 12px 0; }
@@ -94,7 +116,25 @@ summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
 .bill-year { gap: 8px; }
 .bill-year + .bill-year { margin-top: 16px; }
 .bill-year h2 { margin-bottom: 4px; }
-.bill-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px 20px; padding: 16px; }
+.bill-row { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; }
+.bill-row .bill-link { text-decoration: none; font-size: 14px; }
+.bill-row .bill-link::before { content: ''; position: absolute; inset: 0; }
+.bill-row:has(.bill-link:focus-visible) { outline: 2px solid var(--focus); border-radius: 4px; }
+.bill-row .bill-link:focus-visible { outline: 0; }
+.bill-reading h3 { font-size: 15px; font-weight: 500; margin-block-end: 8px; }
+.bill-reading p { margin: 8px 0 0; }
+#bills .empty { padding-block: 20px; }
+#bills .empty button + button { margin-inline-start: 16px; }
+#overview-coverage { line-height: 1.4; }
+#overview-items h2, .bill-year h2, .comparison h2 { font-size: 16px; }
+.bill-row .record-heading p { font-size: 14px; }
+.comparison { margin-bottom: 14px; padding-block: 12px 18px; border-bottom: 1px solid var(--line); }
+.comparison > h2 { margin-block-end: 8px; }
+.comparison > p { margin: 12px 0 0; font-size: 14px; }
+.year-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin-block: 20px; }
+.year-pair > div { display: grid; gap: 6px; overflow-wrap: anywhere; font-size: 14px; }
+.year-pair > div + div { padding-inline-start: 14px; border-left: 1px solid var(--line); }
+.year-pair strong { font-size: clamp(1rem, 3vw, 1.5rem); letter-spacing: -.02em; font-variant-numeric: tabular-nums; font-weight: 600; }
 .bill-row .bill-balance { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; margin: 0; font-size: 13px; }
 .bill-row .actions { grid-column: 2; grid-row: 1; justify-self: end; margin: 0; }
 .property-date { margin-top: 24px; }
@@ -105,14 +145,19 @@ summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
 .lookup-method legend { margin-bottom: 8px; }
 .lookup-method .check { margin: 0; }
 @media (max-width: 620px) {
-  .panel, .record { padding: 16px; }
   .page-heading { align-items: flex-start; }
-  .page-heading > p { max-width: 130px; }
   .record-heading { flex-wrap: wrap; gap: 8px; }
   .section-heading { align-items: flex-start; }
   .section-heading button { max-width: 160px; }
-  .bill-row { grid-template-columns: 1fr; }
-  .bill-row .actions { grid-column: 1; grid-row: auto; justify-self: start; }
+  .bill-row .record-heading { flex-wrap: wrap; }
+  #events :is(summary, .bill-link) { grid-template-columns: minmax(0, 1fr) auto; row-gap: 4px; }
+  #events :is(summary, .bill-link)::after { grid-area: 1 / 2 / span 2; }
+  #events :is(summary, .bill-link) > :not(.muted) { grid-column: 1; }
+  #workspace .summary { gap: 2px; }
+  .summary > .kit-metric + .kit-metric { border-top: 1px solid var(--line); }
+  #overview-view .kit-detail-list { font-size: 15px; }
+  .property-date input { width: 100%; }
+  #parcel-lookup-form button, #property-confirmation button, #property-preview > button { width: 100%; }
 }
 
 @media (pointer: coarse) {
@@ -122,12 +167,31 @@ summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
 
 @media (max-width: 1024px), (max-height: 500px) {
   .page-heading, .summary { margin-bottom: var(--space-3); }
-  .page-heading > p { max-width: min(50%, 18rem); }
   .section { margin-top: var(--space-4); }
 }
-@media (max-width: 536px) {
-  .kit-view-bar > .view-switch { flex-basis: 100%; justify-content: space-between; }
-  .kit-view-bar .view-switch a { padding-inline: 3px; }
-  .kit-view-bar > .header-actions { width: 100%; }
-  .kit-view-bar > .header-actions .kit-refresh { margin-inline-end: auto; }
+
+#binding, #property-setup, #overview-view, #bills-view, #assessments-view, #property-view { max-width: 54rem; margin-inline: auto; }
+#property-setup { border-top: 1px solid var(--line); scroll-margin-top: 16px; }
+#property-view .section-heading #sync { padding-inline: 0; max-width: none; }
+.county-choice { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 8px; }
+.county-choice span { justify-self: end; font-size: 14px; }
+.county-choice select { grid-column: 1 / -1; }
+#bill-detail .kit-detail-list, #events .kit-detail-list { display: grid; grid-template-columns: minmax(7rem, .6fr) minmax(0, 1fr); gap: 4px 12px; font-size: 14px; }
+#bill-detail .kit-detail-list dt, #events .kit-detail-list dt { margin-top: 0; }
+#property-view .section-heading { align-items: center; gap: 8px; margin-bottom: 12px; }
+#binding .kit-detail-list, #property-preview .kit-detail-list { grid-template-columns: minmax(6.5rem, .4fr) minmax(0, 1fr); gap: 8px 12px; }
+#binding .kit-detail-list dt, #property-preview .kit-detail-list dt { margin-top: 0; }
+#property-view, #overview-items, #bill-detail { overflow-wrap: anywhere; }
+#coverage .record { display: grid; gap: 2px; }
+#coverage .record-meta { margin-top: 0; font-size: 14px; }
+#coverage summary, #assessments summary, #binding summary { color: var(--accent); font-size: 14px; }
+#coverage details p { margin-block-start: 0; }
+#property-setup :is(select, input:not([type=radio], [type=checkbox])) { min-width: 0; max-width: 100%; width: 100%; }
+#property-setup :is(label, fieldset) { min-width: 0; }
+#preview-content h4 { margin-block-end: 12px; }
+#snapshot { max-width: 54rem; margin-inline: auto; }
+.evidence-list a { display: inline-flex; align-items: center; min-height: 44px; }
+@media (max-width: 355px) {
+  .kit-view-bar > .view-switch { column-gap: 7px; }
+  .kit-view-bar > .view-switch > a { font-size: .875rem; }
 }

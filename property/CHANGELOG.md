@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.29
+
+- Distinguish reported balances from missing information. Organize
+  installments, bills, assessment changes and source checks around the
+  question each view answers.
+
 ## 0.1.28
 
 - Give navigation its own row when the import action would squeeze the tabs.
