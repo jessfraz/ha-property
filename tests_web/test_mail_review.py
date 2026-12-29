@@ -300,6 +300,20 @@ async def test_incoming_mail_review_keeps_editable_preview_in_property(
     await expect(
         app.get_by_role("heading", name="Printed bill details")
     ).to_be_visible()
+    for width in (336, 700):
+        await page.set_viewport_size({"width": width, "height": 720})
+        fields = app.locator("property-mail-review").locator(
+            "input[type=date], input[type=datetime-local]"
+        )
+        await expect(fields).to_have_count(5)
+        assert await fields.evaluate_all(
+            """fields => fields.every(field => {
+              const box = field.getBoundingClientRect();
+              const owner = field.closest('label').getBoundingClientRect();
+              return box.height >= 44 && box.right <= owner.right + 1
+                && parseFloat(getComputedStyle(field).fontSize) >= 16;
+            })"""
+        )
     await app.get_by_label("Notice date").fill("2026-07-04")
     await expect(page).to_have_url(review_url)
     await page.reload()
