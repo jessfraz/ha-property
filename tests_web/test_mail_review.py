@@ -338,6 +338,7 @@ async def test_failed_review_can_retry_without_resetting_a_draft(
     retry = app.get_by_role("button", name="Retry", exact=True)
     await expect(retry).to_be_visible()
     if embedded:
+        await app.locator('nav summary[aria-label="More views"]').click()
         await app.get_by_role("button", name="Refresh Property").click()
     else:
         await retry.click()
@@ -346,7 +347,9 @@ async def test_failed_review_can_retry_without_resetting_a_draft(
     await expect(retry).to_be_hidden()
     if embedded:
         await notice_date.fill("2026-07-04")
+        await app.locator('nav summary[aria-label="More views"]').click()
         await app.get_by_role("button", name="Refresh Property").click()
+        await app.locator('nav summary[aria-label="More views"]').click()
         await expect(app.get_by_role("button", name="Refresh Property")).to_be_enabled()
         await expect(notice_date).to_have_value("2026-07-04")
 

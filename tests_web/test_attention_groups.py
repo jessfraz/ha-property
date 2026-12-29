@@ -224,3 +224,68 @@ async def test_optional_purchase_date_persists_and_can_restore_retained_history(
     assert isinstance(binding, dict) and binding["bought_on"] is None
     await page.get_by_role("link", name="Assessments", exact=True).click()
     await expect(page.locator("#assessments .record")).to_have_count(6)
+
+
+async def test_assessment_change_names_both_years_and_keeps_records_reachable(
+    property_backend: PropertyBackend, page: Page
+) -> None:
+    data = evidence_input()
+    observations = data["observations"]
+    assert isinstance(observations, list)
+    earlier = deepcopy(next(row for row in observations if row["id"] == "assessment"))
+    earlier["id"] = "earlier-roll"
+    earlier["observation"]["data"].update(
+        fiscal_year=2028, assessed_value_cents=41280000
+    )
+    observations.append(earlier)
+    await property_backend.seed(data)
+    await login(page, property_backend)
+    records = page.get_by_role("region", name="Recent records")
+    await records.get_by_text("FY 2030 assessment", exact=True).click()
+    await expect(records.get_by_text("Assessed value: $420,000.00")).to_be_visible()
+    await page.get_by_role("link", name="Assessments", exact=True).click()
+    chart = page.locator("#assessments .comparison")
+    await expect(chart).to_contain_text("+$7,200.00")
+    await expect(chart).to_contain_text("FY 2028")
+    await expect(chart).to_contain_text("FY 2030")
+    await expect(chart).to_contain_text("not a tax balance")
+
+
+async def test_disputed_year_is_not_presented_as_a_change(
+    property_backend: PropertyBackend, page: Page
+) -> None:
+    data = populated_history()
+    observations = data["observations"]
+    assert isinstance(observations, list)
+    different = deepcopy(next(row for row in observations if row["id"] == "assessment"))
+    different["id"] = "disputed-roll"
+    different["observation"]["data"]["assessed_value_cents"] += 10000
+    observations.append(different)
+    await property_backend.seed(data)
+    await login(page, property_backend)
+    await page.get_by_role("link", name="Assessments", exact=True).click()
+    await expect(
+        page.get_by_role("heading", name="FY 2030 values differ")
+    ).to_be_visible()
+    await expect(
+        page.get_by_text("Change in assessed value", exact=True)
+    ).to_have_count(0)
+
+
+async def test_switching_from_payment_history_shows_the_assessment_header(
+    property_backend: PropertyBackend, page: Page
+) -> None:
+    await property_backend.seed(populated_history())
+    await page.set_viewport_size({"width": 382, "height": 540})
+    await login(page, property_backend)
+    await page.get_by_role("link", name="Bills", exact=True).click()
+    await page.locator("#payments").scroll_into_view_if_needed()
+    await expect(page.get_by_role("navigation")).not_to_be_in_viewport()
+    # Follow the destination without implicitly scrolling a clicked tab into view.
+    await page.get_by_role("link", name="Assessments", exact=True).evaluate(
+        "link => link.click()"
+    )
+    await expect(
+        page.get_by_role("heading", name="Assessments", exact=True).first
+    ).to_be_in_viewport()
+    await expect(page.get_by_role("navigation")).to_be_in_viewport()

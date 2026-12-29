@@ -1,4 +1,4 @@
-import { createAppNavigation, createMetricGroup, createStatusBadge, dismissOnBackdrop, homeAssistantReviewHost, isPlainNavigationClick, mountAppShell, revealCurrentView, setButtonBusy, setNotice } from './kit.js?v=__HA_KIT_ASSET_ID__';
+import { createAppNavigation, createViewMenu, createMetricGroup, createStatusBadge, dismissOnBackdrop, homeAssistantReviewHost, isPlainNavigationClick, mountAppShell, revealCurrentView, setButtonBusy, setNotice } from './kit.js?v=__HA_KIT_ASSET_ID__';
 
 /** @param {string} id */
 function element(id) {
@@ -33,11 +33,16 @@ const importButton = node('button', 'Import evidence', 'quiet');
 importButton.type = 'button';
 const shell = mountAppShell({
   viewBar: document.querySelector('.view-switch'),
-  refresh: refreshButton,
   name: 'Property', header: element('app-header'), footer: element('app-footer'),
   sourceUrl: 'https://github.com/jessfraz/ha-property',
   actions: [refreshButton, importButton], status: 'Connecting…',
 });
+
+const embedded = element('app-header').classList.contains('kit-view-bar');
+const viewSwitch = document.querySelector('.view-switch');
+const coverageAction = node('button', 'County coverage');
+coverageAction.type = 'button';
+const more = embedded ? createViewMenu(viewSwitch, { primary: 3, actions: [coverageAction, importButton, refreshButton] }) : null;
 
 let token = '';
 let current = null;
@@ -153,7 +158,7 @@ async function refresh() {
     element('login').hidden = true;
     element('token').value = '';
     element('workspace').hidden = false;
-    importButton.hidden = !canWrite;
+    importButton.hidden = !canWrite || Boolean(activeRoute.mail);
     shell.setVersion(system.version);
     shell.setStatus('Connected', 'ok');
     setNotice(element('notice'), '');
@@ -191,7 +196,8 @@ function date(value, time = false, timezone = 'UTC') {
   const parsed = new Date(value.length === 10 ? `${value}T12:00:00Z` : value);
   if (!Number.isFinite(parsed.getTime())) return 'Unknown date';
   return new Intl.DateTimeFormat('en-US', {
-    dateStyle: 'medium', ...(time ? { timeStyle: 'short' } : {}), timeZone: timezone,
+    month: 'short', day: 'numeric', year: 'numeric', timeZone: timezone,
+    ...(time ? { hour: 'numeric', minute: '2-digit', timeZoneName: 'short' } : {}),
   }).format(parsed);
 }
 
@@ -255,6 +261,8 @@ function renderOverview() {
   const host = element('overview-items');
   const values = [];
   host.replaceChildren();
+  element('records').hidden = true;
+  element('events').replaceChildren();
   metrics.hidden = true;
   gap.hidden = true;
 
@@ -282,7 +290,7 @@ function renderOverview() {
     const next = unpaid[0];
     const count = unpaid.filter(item => item.due_date === next.due_date).length;
     const label = count > 1 ? count + ' installments due' : identityLabel(next.identity) + ' · installment ' + next.number;
-    values.push({ id: 'next-installment', label: 'Next unpaid installment', value: date(next.due_date), note: label + ' · ' + next.timezone });
+    values.push({ id: 'next-installment', label: next.due_date < countyToday() ? 'Earliest open due date' : 'Next open due date', value: date(next.due_date), note: label });
   }
   overviewMetrics.update(values);
   metrics.hidden = values.length === 0;
@@ -293,16 +301,9 @@ function renderOverview() {
     gap.hidden = false;
   }
 
-  let featuredIssue = false;
   for (const issue of summary.issues) {
     if (!sourceIssues.has(issue.code) && issue.scope?.kind !== 'installment') {
-      const card = issueCard(issue, true);
-      if (!featuredIssue && card.querySelector('a, button')) {
-        card.classList.add('kit-lead');
-        card.querySelector('h3').classList.add('kit-lead-title');
-        featuredIssue = true;
-      }
-      host.append(card);
+      host.append(issueCard(issue, true));
     }
   }
   if (unpaid.length) {
@@ -316,6 +317,49 @@ function renderOverview() {
   const missing = summary.bills.filter(bill => bill.missing_notice && !bill.superseded)
     .sort(compareBills);
   if (missing.length) host.append(missingNotices(missing, property.property.key.jurisdiction));
+  renderRecentRecords();
+}
+
+// Recency is when evidence was observed. It is not a bill deadline, date of
+// payment or assessment roll date. Keep each record tied to its own source.
+function renderRecentRecords() {
+  const { summary, assessments, payments } = current;
+  const events = [];
+  if (summary.known_balance_cents != null) {
+    events.push({ title: 'County balance update', evidence: summary.latest_balance.evidence });
+  }
+  for (const bill of summary.bills) {
+    if (bill.notice) events.push({ title: `Tax notice · ${identityLabel(bill.identity)}`, evidence: bill.notice.evidence, bill });
+  }
+  for (const { observation, evidence } of assessments) {
+    const data = observation.data;
+    events.push({ title: `FY ${data.fiscal_year} assessment`, evidence, note: `Assessed value: ${money(data.assessed_value_cents)}` });
+  }
+  for (const { observation, evidence } of payments) {
+    events.push({ title: `Payment · ${label(observation.data.status)}`, evidence, note: observation.data.reference });
+  }
+  const host = element('events');
+  for (const record of events.sort((a, b) => Date.parse(b.evidence.observed_at) - Date.parse(a.evidence.observed_at)).slice(0, 5)) {
+    const when = node('span', date(record.evidence.observed_at), 'muted');
+    const name = node('span', record.title);
+    if (record.bill) {
+      const link = billLink('overview', record.bill, '', `${record.title}, observed ${when.textContent}`);
+      link.append(when, name);
+      host.append(link);
+      continue;
+    }
+    const details = node('details');
+    const line = node('summary');
+    line.append(when, name);
+    details.append(line);
+    if (record.note) details.append(node('p', record.note));
+    const sources = node('ul', '', 'evidence-list');
+    sources.append(evidenceItem(record.evidence));
+    details.append(sources);
+    host.append(details);
+  }
+  element('records').hidden = !host.childElementCount;
+  element('overview-coverage').hidden = Boolean(host.childElementCount);
 }
 
 /** @param {object} a @param {object} b */
@@ -388,11 +432,7 @@ function issueCard(issue, actions = false) {
     if (actions) {
       const sources = node('button', 'View county coverage', 'quiet');
       sources.type = 'button';
-      sources.addEventListener('click', () => {
-        selectView('property');
-        element('sources-title').setAttribute('tabindex', '-1');
-        element('sources-title').focus();
-      });
+      sources.addEventListener('click', showCoverage);
       card.append(sources);
     }
   } else if (scope?.kind === 'property') {
@@ -416,7 +456,7 @@ function installmentCard(installment, showEstimate = true) {
   facts(card, [
     ...amounts,
     ['Due', date(installment.due_date)],
-    ['Delinquent after', `${date(installment.delinquent_at, true, installment.timezone)} · ${installment.timezone}`],
+    ['Delinquent after', date(installment.delinquent_at, true, installment.timezone)],
   ]);
   for (const issue of installment.issues.filter(item => item.code !== 'unknown_balance')) card.append(node('p', issue.message, 'muted'));
   return card;
@@ -426,7 +466,30 @@ function renderBills() {
   const host = element('bills');
   const { bills, installments } = current.summary;
   host.replaceChildren();
-  if (!bills.length) empty(host, 'No bills on file', 'Import a notice to see its balance and installments.');
+  if (!bills.length) {
+    const { known_balance_cents, latest_balance } = current.summary;
+    if (known_balance_cents != null) {
+      const balance = node('section', '', 'bill-reading');
+      balance.append(node('h3', 'County balance'), node('strong', money(known_balance_cents), 'kit-reading'),
+        node('p', 'Observed ' + date(latest_balance.evidence.observed_at), 'muted'));
+      host.append(balance);
+    }
+    const missing = node('div');
+    const box = empty(missing, 'No bills on file', known_balance_cents != null
+      ? 'The county balance does not give installment amounts or due dates.'
+      : 'No bill notices or installment dates have been reported.');
+    const coverage = node('button', 'County coverage', 'quiet coverage-link');
+    coverage.type = 'button';
+    coverage.addEventListener('click', showCoverage);
+    box.append(coverage);
+    if (canWrite) {
+      const add = node('button', 'Import notices', 'quiet');
+      add.type = 'button';
+      add.addEventListener('click', openImport);
+      box.append(add);
+    }
+    host.append(missing);
+  }
   let year = null;
   let group;
   for (const bill of [...bills].sort(compareBills)) {
@@ -458,7 +521,9 @@ function renderBills() {
     card.append(actions);
     group.append(card);
   }
-  element('installments').replaceChildren(...installments.map(item => installmentCard(item)));
+  const byDeadline = [...installments].sort((a, b) =>
+    Number(a.state === 'paid') - Number(b.state === 'paid') || a.due_date.localeCompare(b.due_date));
+  element('installments').replaceChildren(...byDeadline.map(item => installmentCard(item)));
   element('deadline-section').hidden = !installments.length;
 }
 
@@ -509,6 +574,10 @@ function showBill(bill) {
   element('bill-title').textContent = bill.bill_kind ? `${label(bill.bill_kind)} bill` : 'Bill awaiting notice';
   host.replaceChildren(node('p', identityLabel(bill.identity), 'muted'));
   if (bill.superseded) host.append(node('p', 'This version is superseded. Its evidence remains in the ledger; use the active adjusted version for current installments.', 'notice'));
+  if (bill.latest_balance?.observation.data.amount_cents != null) {
+    host.append(node('p', 'Observed bill balance · ' + date(bill.latest_balance.evidence.observed_at), 'muted'),
+      node('strong', money(bill.latest_balance.observation.data.amount_cents), 'kit-reading'));
+  }
   if (bill.missing_notice) host.append(node('p', 'The notice is needed to verify the full amount and due dates.', 'muted'));
   for (const installment of bill.installments) host.append(installmentCard(installment));
   for (const issue of bill.issues.filter(item => !['missing_notice', 'unknown_balance'].includes(item.code))) {
@@ -537,11 +606,46 @@ function showBill(bill) {
   if (!dialog.open) dialog.showModal();
 }
 
+// An assessment is not a tax bill. Only compare fiscal years with a single
+// unambiguous value each, explicitly naming both years even across a gap.
+function assessmentComparison(observations) {
+  const values = new Map();
+  for (const { observation: { data } } of observations) {
+    if (!values.has(data.fiscal_year)) values.set(data.fiscal_year, new Set());
+    values.get(data.fiscal_year).add(data.assessed_value_cents);
+  }
+  const [year, earlier] = values.keys();
+  const target = node('section', '', 'comparison');
+  const latest = [...values.get(year)];
+  const prior = earlier === undefined ? [] : [...values.get(earlier)];
+  if (latest.length > 1 || prior.length > 1) {
+    const disputed = latest.length > 1 ? year : earlier;
+    target.append(node('h2', `FY ${disputed} values differ`), node('p', 'Check the assessment sources before comparing years.'));
+  } else if (!prior.length || ![prior[0], latest[0], latest[0] - prior[0]].every(Number.isSafeInteger)) {
+    target.append(node('h2', `FY ${year} assessed value`), node('strong', money(latest[0]), 'kit-reading'));
+  } else {
+    const change = latest[0] - prior[0];
+    target.append(node('h2', 'Change in assessed value'), node('strong', change === 0 ? 'No change' : `${change > 0 ? '+' : ''}${money(change)}`, 'kit-reading'));
+    const pair = node('div', '', 'year-pair');
+    for (const [fy, value] of [[earlier, prior[0]], [year, latest[0]]]) {
+      const item = node('div');
+      item.append(node('span', `FY ${fy}`, 'muted'), node('strong', money(value)));
+      pair.append(item);
+    }
+    target.append(pair);
+  }
+  target.append(node('p', 'Assessed value is not a tax balance.', 'muted'));
+  return target;
+}
+
 function renderAssessments() {
   const host = element('assessments');
   host.replaceChildren();
   if (!current.assessments.length) empty(host, 'No assessment evidence', 'Assessed value is not a tax balance. Import assessment evidence separately from tax notices.');
-  for (const observation of [...current.assessments].sort((a, b) => b.observation.data.fiscal_year - a.observation.data.fiscal_year)) {
+  const ordered = [...current.assessments].sort((a, b) => b.observation.data.fiscal_year - a.observation.data.fiscal_year
+    || Date.parse(b.evidence.observed_at) - Date.parse(a.evidence.observed_at));
+  if (ordered.length) host.append(assessmentComparison(ordered));
+  for (const observation of ordered) {
     const assessment = observation.observation.data;
     const card = node('article', '', 'record kit-ledger-row');
     const heading = node('div', '', 'record-heading');
@@ -770,6 +874,12 @@ function renderRoute(route, opener) {
   element('mail-review-view').hidden = !route.mail;
   element('view-title').textContent = route.mail
     ? route.mail.revision ? 'Original Mail scan' : 'Review tax notice' : viewTitles[route.view];
+  if (previous.view !== route.view) window.scrollTo({ top: 0, behavior: 'instant' });
+  document.title = `${element('view-title').textContent} · Property`;
+  const primary = ['overview', 'bills', 'assessments'].includes(route.view);
+  element('view-title').classList.toggle('kit-visually-hidden', embedded && primary);
+  element('snapshot').hidden = Boolean(route.mail);
+  importButton.hidden = !canWrite || Boolean(route.mail);
   if (!current) return;
 
   const billDialog = element('bill-detail');
@@ -780,7 +890,7 @@ function renderRoute(route, opener) {
   if (route.mail && previous.mail?.path !== route.mail.path) element('view-title').focus();
   if (!route.dialog && previous.dialog) {
     const fallback = document.querySelector('[data-view][aria-current="page"]');
-    (modalOpener?.isConnected && modalOpener.getClientRects().length ? modalOpener : fallback)?.focus();
+    (modalOpener?.isConnected && modalOpener.getClientRects().length ? modalOpener : more?.trigger ?? fallback)?.focus();
     modalOpener = null;
   } else if (route.dialog) {
     if (opener) modalOpener = opener;
@@ -810,7 +920,15 @@ function billLink(view, bill, title, accessibleLabel = title) {
 }
 
 function openImport() {
-  if (canWrite) navigation.go({ view: activeRoute.view, dialog: 'import' }, { opener: document.activeElement });
+  const opener = more && document.activeElement === importButton ? more.trigger : document.activeElement;
+  if (canWrite && !activeRoute.mail) navigation.go({ view: activeRoute.view, dialog: 'import' }, { opener });
+}
+
+function showCoverage() {
+  selectView('property');
+  const title = element('sources-title');
+  title.focus({ preventScroll: true });
+  title.scrollIntoView({ block: 'start' });
 }
 
 function closeDialog() {
@@ -820,7 +938,8 @@ function closeDialog() {
 function openSetup() {
   if (!canWrite || current?.property.property) return;
   selectView('property');
-  element(element('setup-parcel-field').hidden ? 'setup-address' : 'setup-parcel').focus();
+  element('property-setup').scrollIntoView({ block: 'start' });
+  element(element('setup-parcel-field').hidden ? 'setup-address' : 'setup-parcel').focus({ preventScroll: true });
 }
 
 function clearPropertyPreview() {
@@ -1115,7 +1234,9 @@ element('import-form').addEventListener('submit', async event => {
     previewKey = requestKey();
     const host = element('preview-content');
     const summary = node('div', '', 'preview-summary');
-    summary.append(node('p', `${preview.added} new observations · ${preview.duplicates} duplicates`), node('p', `Based on ledger revision ${preview.revision}`), node('p', `Preview hash: ${preview.hash}`, 'mono'));
+    const receipt = node('details');
+    receipt.append(node('summary', `Based on ledger revision ${preview.revision}`), node('p', `Preview hash: ${preview.hash}`, 'mono'));
+    summary.append(node('strong', `${preview.added} new observations · ${preview.duplicates} duplicates`), receipt);
     if (preview.added === 0) summary.append(node('p', 'No new observations will be added. Applying still confirms this property or updates imported coverage and records a receipt.'));
     host.replaceChildren(summary);
     facts(host, [['Property', preview.input.property.label], ['County FIPS', preview.input.property.key.jurisdiction], ['Parcel', preview.input.property.key.parcel], ['Resulting property balance', money(preview.summary.known_balance_cents)], ['Needs attention after import', String(preview.summary.needs_attention)]]);
@@ -1195,6 +1316,8 @@ element('apply-import').addEventListener('click', async () => {
 function updateSyncButton() {
   const button = element('sync');
   button.disabled = syncPolling || !current?.property.property || !canWrite;
+  element('sync-hint').textContent = !canWrite ? 'An administrator can check the county source.'
+    : !current?.property.property ? 'Confirm a parcel before checking county sources.' : '';
   button.textContent = syncRun?.status === 'running' ? 'Resume county check' : 'Check county source';
 }
 
@@ -1288,12 +1411,9 @@ element('login').addEventListener('submit', event => {
 refreshButton.addEventListener('click', refresh);
 element('mail-review-view').addEventListener('property-mail-review-recorded', refresh);
 importButton.addEventListener('click', openImport);
-element('overview-coverage').addEventListener('click', () => {
-  selectView('property');
-  const title = element('sources-title');
-  title.tabIndex = -1;
-  title.focus();
-});
+for (const control of [coverageAction, ...document.querySelectorAll('.coverage-link')]) {
+  control.addEventListener('click', showCoverage);
+}
 for (const link of document.querySelectorAll('[data-view], .wordmark')) link.addEventListener('click', event => {
   if (!isPlainNavigationClick(event)) return;
   event.preventDefault();
