@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.28
+
+- Give navigation its own row when the import action would squeeze the tabs.
+  Remove the gap left by empty notices.
+
 ## 0.1.27
 
 - Bring the next item needing attention into the overview and keep bills in a

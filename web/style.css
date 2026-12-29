@@ -58,7 +58,8 @@ p { line-height: 1.55; }
 #property-preview > button { margin-top: 16px; }
 #property-preview-content > p { overflow-wrap: anywhere; }
 .connection label { margin: 20px 0 12px; }
-#notice { margin: 0 0 24px; }
+#notice { margin: 0; }
+#notice:not(:empty) { margin-bottom: var(--space-4); }
 dialog > .dialog-body { padding-top: 16px; }
 dialog > .dialog-body > p:first-child { margin-top: 0; }
 dialog label { margin: 16px 0; }
@@ -118,3 +119,15 @@ summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
   dialog textarea { font-size: 16px; }
 }
 .kit-status-badge { font-size: 12px; }
+
+@media (max-width: 1024px), (max-height: 500px) {
+  .page-heading, .summary { margin-bottom: var(--space-3); }
+  .page-heading > p { max-width: min(50%, 18rem); }
+  .section { margin-top: var(--space-4); }
+}
+@media (max-width: 536px) {
+  .kit-view-bar > .view-switch { flex-basis: 100%; justify-content: space-between; }
+  .kit-view-bar .view-switch a { padding-inline: 3px; }
+  .kit-view-bar > .header-actions { width: 100%; }
+  .kit-view-bar > .header-actions .kit-refresh { margin-inline-end: auto; }
+}

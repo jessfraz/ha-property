@@ -32,6 +32,8 @@ refreshButton.setAttribute('aria-label', 'Refresh Property');
 const importButton = node('button', 'Import evidence', 'quiet');
 importButton.type = 'button';
 const shell = mountAppShell({
+  viewBar: document.querySelector('.view-switch'),
+  refresh: refreshButton,
   name: 'Property', header: element('app-header'), footer: element('app-footer'),
   sourceUrl: 'https://github.com/jessfraz/ha-property',
   actions: [refreshButton, importButton], status: 'Connecting…',
