@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.30
+
+- Keep the native date picker inside its field on iPhone. Leave the printed
+  amounts and dates aligned when the original notice is open.
+
 ## 0.1.29
 
 - Distinguish reported balances from missing information. Organize
