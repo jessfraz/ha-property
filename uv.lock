@@ -1076,7 +1076,7 @@ wheels = [
 
 [[package]]
 name = "ha-property-home-assistant"
-version = "0.1.30"
+version = "0.1.31"
 source = { virtual = "." }
 
 [package.dev-dependencies]

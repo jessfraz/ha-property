@@ -1,4 +1,4 @@
-import { createAppNavigation, createViewMenu, createMetricGroup, createStatusBadge, dismissOnBackdrop, homeAssistantReviewHost, isPlainNavigationClick, mountAppShell, revealCurrentView, setButtonBusy, setNotice } from './kit.js?v=__HA_KIT_ASSET_ID__';
+import { createAppNavigation, createViewMenu, createMetricGroup, createSplitView, createStatusBadge, dismissOnBackdrop, homeAssistantReviewHost, isPlainNavigationClick, mountAppShell, revealCurrentView, setButtonBusy, setNotice } from './kit.js?v=__HA_KIT_ASSET_ID__';
 
 /** @param {string} id */
 function element(id) {
@@ -462,10 +462,25 @@ function installmentCard(installment, showEstimate = true) {
   return card;
 }
 
+const billPicker = element('bill-picker');
+const billPanes = createSplitView(billPicker, element('bill-content'));
+
+// The picker scrolls separately. A fold can reveal it or rewrap its rows.
+function revealBillChoice() {
+  const row = billPicker.querySelector('button:focus') ?? billPicker.querySelector('[aria-current]');
+  if (!row || !billPicker.clientHeight) return;
+  const bounds = billPicker.getBoundingClientRect();
+  const choice = row.getBoundingClientRect();
+  if (choice.top < bounds.top) billPicker.scrollTop += choice.top - bounds.top;
+  else if (choice.bottom > bounds.bottom) billPicker.scrollTop += choice.bottom - bounds.bottom;
+}
+new ResizeObserver(revealBillChoice).observe(billPicker);
+
 function renderBills() {
   const host = element('bills');
   const { bills, installments } = current.summary;
   host.replaceChildren();
+  billPicker.replaceChildren();
   if (!bills.length) {
     const { known_balance_cents, latest_balance } = current.summary;
     if (known_balance_cents != null) {
@@ -493,6 +508,17 @@ function renderBills() {
   let year = null;
   let group;
   for (const bill of [...bills].sort(compareBills)) {
+    if (bills.length > 1 && billId.test(bill.id)) {
+      const choice = node('button', identityLabel(bill.identity), 'quiet');
+      choice.type = 'button';
+      choice.dataset.bill = bill.id;
+      if (bill.superseded) choice.append(createStatusBadge('Superseded'));
+      // Choose a sibling without adding another Back step or replacing the opener.
+      choice.addEventListener('click', () => navigation.go({
+        view: activeRoute.view, dialog: 'bill', id: bill.id,
+      }, { replace: true }));
+      billPicker.append(choice);
+    }
     if (year !== bill.identity.fiscal_year) {
       year = bill.identity.fiscal_year;
       group = node('section', '', 'kit-ledger bill-year');
@@ -603,7 +629,14 @@ function showBill(bill) {
     evidence.append(list);
     host.append(evidence);
   }
+  for (const choice of billPicker.children) {
+    if (choice.dataset.bill === bill.id) choice.setAttribute('aria-current', 'true');
+    else choice.removeAttribute('aria-current');
+  }
   if (!dialog.open) dialog.showModal();
+  billPanes.showDetail();
+  element('bill-pages').scrollTop = 0;
+  revealBillChoice();
 }
 
 // An assessment is not a tax bill. Only compare fiscal years with a single

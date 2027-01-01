@@ -67,6 +67,41 @@ async def test_bookmarked_bill_uses_its_opaque_id_and_restores_after_reload(
     await expect(page).to_have_url(re.compile(r"#/bills$"))
 
 
+async def test_switch_bills_across_a_fold_keeps_the_original_back_step(
+    property_backend: PropertyBackend, page: Page
+) -> None:
+    await property_backend.seed(evidence_input())
+    await page.set_viewport_size({"width": 382, "height": 580})
+    await login(page, property_backend)
+    await page.get_by_role("link", name="Bills", exact=True).click()
+    opener = page.get_by_role("link", name="View bill FY 2030 · ANNUAL · version 1")
+    await opener.press("Enter")
+    annual = page.url
+    bills = page.get_by_role("navigation", name="Choose a bill")
+    record = page.get_by_role("region", name="Annual bill")
+    await expect(record).to_be_visible()
+    await expect(bills).to_be_hidden()
+    await page.set_viewport_size({"width": 669, "height": 867})
+    await expect(bills).to_be_visible()
+    await expect(record).to_be_visible()
+    choice = bills.get_by_role("button", name="FY 2030 · MISSING · version 1")
+    await choice.focus()
+    await page.set_viewport_size({"width": 320, "height": 585})
+    await expect(record).to_be_hidden()
+    await expect(choice).to_be_focused()
+    await choice.press("Enter")
+    await expect(bills).to_be_hidden()
+    pending = page.get_by_role("region", name="Bill awaiting notice")
+    await expect(pending).to_be_focused()
+    await expect(page).not_to_have_url(annual)
+    await page.set_viewport_size({"width": 951, "height": 585})
+    await expect(choice).to_be_visible()
+    await expect(choice).to_have_attribute("aria-current", "true")
+    await page.keyboard.press("Escape")
+    await expect(page).to_have_url(re.compile(r"#/bills$"))
+    await expect(opener).to_be_focused()
+
+
 async def test_empty_setup_then_reviewed_import_updates_all_views(
     property_backend: PropertyBackend, page: Page
 ) -> None:

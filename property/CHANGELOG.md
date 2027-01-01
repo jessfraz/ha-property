@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.31
+
+- Use the extra width to compare bills without leaving the ledger. Folding
+  keeps the active bill and closing returns to the original row.
+
 ## 0.1.30
 
 - Keep the native date picker inside its field on iPhone. Leave the printed

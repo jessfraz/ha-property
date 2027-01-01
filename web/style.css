@@ -70,6 +70,16 @@ p { line-height: 1.55; }
 #notice:not(:empty) { margin-bottom: var(--space-4); }
 dialog > .dialog-body { padding-top: 16px; }
 dialog > .dialog-body > p:first-child { margin-top: 0; }
+#bill-detail:has(#bill-picker:not(:empty)) { width: min(54rem, calc(100% - 2 * var(--dialog-inset))); }
+#bill-pages { padding-inline: 16px; }
+#bill-picker:empty { display: none; }
+#bill-pages:has(> #bill-picker:empty) { grid-template-columns: minmax(0, 1fr); }
+#bill-picker:empty + #bill-content { padding-inline-start: 0; border: none; }
+#bill-picker { position: sticky; top: 0; max-block-size: min(60dvh, 26rem); overflow-y: auto; }
+#bill-picker button { display: block; width: 100%; padding: 10px; text-align: start; border: none; background: none; white-space: normal; }
+#bill-picker button:focus-visible { outline-offset: -3px; }
+#bill-picker button[aria-current] { background: var(--soft); color: var(--ink); font-weight: 600; }
+#bill-content > p:first-child { margin-top: 0; }
 dialog label { margin: 16px 0; }
 dialog textarea { display: block; width: 100%; resize: vertical; font-family: var(--mono); font-size: 12px; }
 dialog input[type="file"] { max-width: 100%; width: 100%; }
