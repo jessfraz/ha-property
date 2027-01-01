@@ -108,7 +108,10 @@
     <footer id="app-footer"></footer>
     <dialog id="bill-detail" class="dialog-panel" aria-labelledby="bill-title">
       <div class="dialog-heading"><h2 id="bill-title">Bill details</h2><button type="button" id="close-bill" class="quiet" aria-label="Close bill details">Close</button></div>
-      <div id="bill-content" class="dialog-body"></div>
+      <div id="bill-pages" class="dialog-body">
+        <nav id="bill-picker" aria-label="Choose a bill"></nav>
+        <section id="bill-content" aria-labelledby="bill-title" hidden></section>
+      </div>
     </dialog>
     <dialog id="import-dialog" class="dialog-panel" aria-labelledby="import-title">
       <div class="dialog-heading"><h2 id="import-title">Import evidence</h2><button type="button" id="close-import" class="quiet" aria-label="Close import">Close</button></div>
